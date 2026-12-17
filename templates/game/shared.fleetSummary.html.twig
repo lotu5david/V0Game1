@@ -1,3 +1,4 @@
+{# Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src. #}
 {# Dispatch summary bar of steps 2 and 3: mission, target, ships, fuel, duration and arrival. flotten.js keeps the #sum-* values live.
    Needs: FleetList (ship id => count), galaxy/system/planet/type (target), mission; optional targetName, targetOwner, consumption, duration. #}
 <div class="fleet-summary" role="group" aria-label="{{ LNG.fl_summary }}">
@@ -13,7 +14,7 @@
   </div>
   <div class="fleet-summary__item fleet-summary__item--fleet">
     <span class="fleet-summary__label">{{ LNG.fl_fleet }}</span>
-    <strong>{% for shipId, shipCount in FleetList %}{{ pretty_number(shipCount) }} {{ LNG.tech[shipId] }}{% if not loop.last %}, {% endif %}{% endfor %}</strong>
+    <strong>{% if FleetComposition is defined and FleetComposition %}{% for row in FleetComposition %}{{ pretty_number(row.quantity) }} {{ row.name }}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}{% for shipId, shipCount in FleetList %}{{ pretty_number(shipCount) }} {{ LNG.tech[shipId] }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</strong>
   </div>
   <div class="fleet-summary__item">
     <span class="fleet-summary__label">{{ LNG.fl_fuel_consumption }}</span>

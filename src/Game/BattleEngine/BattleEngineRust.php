@@ -1,9 +1,14 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
 namespace App\Game\BattleEngine;
 
 use App\Game\AdvancedStats\AdvancedStatsEnum;
 use App\Game\AdvancedStats\AdvancedStatsHandler;
+use App\Game\Assembly\BlueprintCombatMapper;
+use App\Game\Assembly\CombatStatLookup;
+use App\Game\Assembly\BlueprintDebrisMath;
 
 /**
  * Rust battle engine. bin/battlerust (a small launcher built from tools/battlerust-cli/) loads
@@ -33,6 +38,8 @@ class BattleEngineRust extends AbstractBattleEngine
     }
     /** True once a fight fell back to the PHP engine (the library refused or failed), see calculateAttack(). */
     private bool $fellBack = false;
+
+    private ?CombatStatLookup $blueprintStats = null;
 
     /**
      * Stored with every report: 'rust' reports are compressed and use the rust report template. After a fight that fell
@@ -65,6 +72,7 @@ class BattleEngineRust extends AbstractBattleEngine
     public function fight(array $attackers, array $defenders, int $universe, bool $sim = false, int $simTries = 1): BattleResult|false
     {
         $executionTime = microtime(true);
+        $this->bindBlueprintStats($attackers, $defenders);
 
         $json = $this->engineJson($attackers, $defenders);
         $output = $this->runEngine($json);
@@ -88,11 +96,7 @@ class BattleEngineRust extends AbstractBattleEngine
     protected function runEngine(string $json): ?string
     {
         // stderr (the library's progress lines) goes to /dev/null, so a full pipe can never block the engine
-        $process = \proc_open([static::binary()], [
-            0 => ['pipe', 'r'],
-            1 => ['pipe', 'w'],
-            2 => ['file', '/dev/null', 'w'],
-        ], $pipes);
+        $process = \proc_open([static::binary()], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
         if (!\is_resource($process)) {
             return null;
         }
@@ -179,15 +183,21 @@ class BattleEngineRust extends AbstractBattleEngine
         foreach ($fleets as $fleetID => $fleet) {
             $techs = $fleet->techs;
             $ships = [];
+            $mapper = new BlueprintCombatMapper();
             foreach ($fleet->units as $unit => $amount) {
+                $unit = (int) $unit;
+                if (isset($fleet->statOverrides[$unit])) {
+                    $ships[] = $mapper->rustShipEntry($fleet->statOverrides[$unit], (int) $amount);
+                    continue;
+                }
                 $ships[] = [
-                    'shipid'    => (int) $unit,
+                    'shipid'    => $unit,
                     'attack'    => $e->combat($unit)->attack * $techs->attackMultiplier(),
                     'hull'      => ($e->cost($unit)->metal + $e->cost($unit)->crystal) / 10 * $techs->armorMultiplier(),
                     'shield'    => $e->combat($unit)->shield * $techs->shieldMultiplier(),
                     'bigshield' => (bool) $e->combat($unit)->bigShield,
                     'stun'      => $e->combat($unit)->stun,
-                    'explode'   => floor((int) $unit / 100) == 2 ? 0.7 : 0, //TODO: move to database
+                    'explode'   => floor($unit / 100) == 2 ? 0.7 : 0, //TODO: move to database
                     'amount'    => (int) $amount,
                     'rapidfire' => $e->combat($unit)->rapidFire ?: new \stdClass(),
                 ];
@@ -222,10 +232,7 @@ class BattleEngineRust extends AbstractBattleEngine
 
         $stats = $this->collectKillStats($rounds);
 
-        $debris = [
-            'attacker' => [901 => 0, 902 => 0],
-            'defender' => [901 => 0, 902 => 0],
-        ];
+        $debris = ['attacker' => [901 => 0, 902 => 0, 904 => 0], 'defender' => [901 => 0, 902 => 0, 904 => 0]];
 
         $totalLost = ['attacker' => 0, 'defender' => 0];
         [$unitsLost, $capacityLost] = $this->initLossLedgers($attackers, $defenders);
@@ -246,7 +253,7 @@ class BattleEngineRust extends AbstractBattleEngine
 
         return new BattleResult(
             $won,
-            new BattleDebris($debris['attacker'][RESOURCE_METAL], $debris['attacker'][RESOURCE_CRYSTAL], $debris['defender'][RESOURCE_METAL], $debris['defender'][RESOURCE_CRYSTAL]),
+            new BattleDebris($debris['attacker'][RESOURCE_METAL], $debris['attacker'][RESOURCE_CRYSTAL], $debris['defender'][RESOURCE_METAL], $debris['defender'][RESOURCE_CRYSTAL], $debris['attacker'][RESOURCE_SILICA] ?? 0, $debris['defender'][RESOURCE_SILICA] ?? 0),
             $rounds,
             new BattleLosses($totalLost['attacker'], $totalLost['defender'], $unitsLost, $capacityLost),
             $repairedDef,
@@ -282,14 +289,8 @@ class BattleEngineRust extends AbstractBattleEngine
      */
     private function initLossLedgers(array $attackers, array $defenders): array
     {
-        $unitsLost = [
-            'attacker' => [],
-            'defender' => [],
-        ];
-        $capacityLost = [
-            'attacker' => [],
-            'defender' => [],
-        ];
+        $unitsLost = ['attacker' => [], 'defender' => []];
+        $capacityLost = ['attacker' => [], 'defender' => []];
         // every participating user is listed, also without losses (as the PHP engine does)
         foreach (['attacker' => $attackers, 'defender' => $defenders] as $side => $fleets) {
             foreach ($fleets as $fleet) {
@@ -445,36 +446,44 @@ class BattleEngineRust extends AbstractBattleEngine
 
         foreach ($stats['attacker'] as $fleetID => $attacker) {
             foreach ($attacker['lost'] ?? [] as $element => $amount) {
-                if ($element > 0 && ($e->isFleet($element) || $e->isDefense($element)) && $amount > 0) {
+                if ($this->isCombatUnit((int) $element) && $amount > 0) {
                     if ($defenders[0]->userId() === 0) { // PlayerID for AI is 0
                         // Expo
                         if (!$sim) {
+                            if (!$this->blueprintStats?->has((int) $element)) {
                             $statsHandler->updateExpoLostAdvancedStats($attackers[$fleetID]->userId(), [$element => $amount]);
+                        }
                         }
                     } else {
                         // Attack
                         if (!$sim) {
+                            if (!$this->blueprintStats?->has((int) $element)) {
                             $statsHandler->updateLostAdvancedStats($attackers[$fleetID]->userId(), [$element => $amount]);
+                        }
                         }
                     }
 
                     $attackers[$fleetID]->units[$element] -= $amount;
 
-                    $debris['attacker'][RESOURCE_METAL] += $e->cost($element)->metal * $amount * ($config->fleet_debris_percentage / 100);
-                    $debris['attacker'][RESOURCE_CRYSTAL] += $e->cost($element)->crystal * $amount * ($config->fleet_debris_percentage / 100);
+                    [$addM, $addC, $addS] = $this->debrisForLoss((int) $element, $amount, $config, false);
+                    $debris['attacker'][RESOURCE_METAL] += $addM;
+                    $debris['attacker'][RESOURCE_CRYSTAL] += $addC;
+                    $debris['attacker'][RESOURCE_SILICA] += $addS;
 
-                    $totalLost['attacker'] += $amount * ($e->cost($element)->metal + $e->cost($element)->crystal);
+                    $totalLost['attacker'] += $amount * ($this->unitCostMetal((int) $element) + $this->unitCostCrystal((int) $element));
                     $unitsLost['attacker'][$attackers[$fleetID]->userId()] ??= 0;
-                    $unitsLost['attacker'][$attackers[$fleetID]->userId()] += $amount * ($e->cost($element)->metal + $e->cost($element)->crystal);
+                    $unitsLost['attacker'][$attackers[$fleetID]->userId()] += $amount * ($this->unitCostMetal((int) $element) + $this->unitCostCrystal((int) $element));
                     $capacityLost['attacker'][$attackers[$fleetID]->userId()] ??= 0;
-                    $capacityLost['attacker'][$attackers[$fleetID]->userId()] += $amount * $e->capacity($element);
+                    $capacityLost['attacker'][$attackers[$fleetID]->userId()] += $amount * $this->unitCapacity((int) $element);
                 }
             }
 
             if (!$sim && $defenders[0]->userId() !== 0) {
                 foreach ($attacker['destroyed'] ?? [] as $element => $amount) {
-                    if ($element > 0 && ($e->isFleet($element) || $e->isDefense($element)) && $amount > 0) {
+                    if ($this->isCombatUnit((int) $element) && $amount > 0) {
+                        if (!$this->blueprintStats?->has((int) $element)) {
                         $statsHandler->updateDestroyedAdvancedStats($attackers[$fleetID]->userId(), 0, $element, $amount);
+                    }
                     }
                 }
             }
@@ -511,9 +520,11 @@ class BattleEngineRust extends AbstractBattleEngine
 
         foreach ($stats['defender'] as $fleetID => $defender) {
             foreach ($defender['lost'] ?? [] as $element => $amount) {
-                if ($element > 0 && ($e->isFleet($element) || $e->isDefense($element)) && $amount > 0) {
+                if ($this->isCombatUnit((int) $element) && $amount > 0) {
                     if (!$sim) {
+                        if (!$this->blueprintStats?->has((int) $element)) {
                         $statsHandler->updateLostAdvancedStats($defenders[$fleetID]->userId(), [$element => $amount]);
+                    }
                     }
                 }
                 $defenders[$fleetID]->units[$element] -= $amount;
@@ -523,22 +534,26 @@ class BattleEngineRust extends AbstractBattleEngine
                     $giveback = $this->applyPlanetLoss($element, $amount, $defenders, $sim, $statsHandler, $config, $repairedDef, $wreckfield, $defendingPlayer);
                 }
 
-                $debris['defender'][RESOURCE_METAL] += $e->cost($element)->metal * ($amount - $giveback) * (($element < 400 ? $config->fleet_debris_percentage : $config->def_debris_percentage) / 100);
-                $debris['defender'][RESOURCE_CRYSTAL] += $e->cost($element)->crystal * ($amount - $giveback) * (($element < 400 ? $config->fleet_debris_percentage : $config->def_debris_percentage) / 100);
+                                [$addM, $addC, $addS] = $this->debrisForLoss((int) $element, $amount - $giveback, $config, true);
+                $debris['defender'][RESOURCE_METAL] += $addM;
+                $debris['defender'][RESOURCE_CRYSTAL] += $addC;
+                $debris['defender'][RESOURCE_SILICA] += $addS;
 
-                $totalLost['defender'] += $amount * ($e->cost($element)->metal + $e->cost($element)->crystal);
-                if ($element < 300) {
+                $totalLost['defender'] += $amount * ($this->unitCostMetal((int) $element) + $this->unitCostCrystal((int) $element));
+                if ($this->isShipLike((int) $element)) {
                     $unitsLost['defender'][$defenders[$fleetID]->userId()] ??= 0;
-                    $unitsLost['defender'][$defenders[$fleetID]->userId()] += $amount * ($e->cost($element)->metal + $e->cost($element)->crystal);
+                    $unitsLost['defender'][$defenders[$fleetID]->userId()] += $amount * ($this->unitCostMetal((int) $element) + $this->unitCostCrystal((int) $element));
                     $capacityLost['defender'][$defenders[$fleetID]->userId()] ??= 0;
-                    $capacityLost['defender'][$defenders[$fleetID]->userId()] += $amount * $e->capacity($element);
+                    $capacityLost['defender'][$defenders[$fleetID]->userId()] += $amount * $this->unitCapacity((int) $element);
                 }
             }
 
             if (!$sim) {
                 foreach ($defender['destroyed'] ?? [] as $element => $amount) {
-                    if ($element > 0 && ($e->isFleet($element) || $e->isDefense($element)) && $amount > 0) {
+                    if ($this->isCombatUnit((int) $element) && $amount > 0) {
+                        if (!$this->blueprintStats?->has((int) $element)) {
                         $statsHandler->updateDestroyedAdvancedStats($defenders[$fleetID]->userId(), 0, $element, $amount);
+                    }
                     }
                 }
             }
@@ -583,11 +598,20 @@ class BattleEngineRust extends AbstractBattleEngine
      */
     private function applyPlanetLoss(int|string $element, int|float $amount, array $defenders, bool $sim, AdvancedStatsHandler $statsHandler, object $config, array &$repairedDef, array &$wreckfield, array &$defendingPlayer): int|float
     {
-        $e = $this->elements();
         $giveback = 0;
+        if ($this->isBlueprintTurret((int) $element)) {
+            // Blueprint turrets have no classic defense rebuild; losses stay as deleted instance rows.
+            return 0;
+        }
+        if ($this->isBlueprintShip((int) $element)) {
+            // Do not write temporary ids into the wreck field.
+            $defendingPlayer['lost'] += $amount * ($this->unitCostMetal((int) $element) + $this->unitCostCrystal((int) $element));
+            return 0;
+        }
+        $e = $this->elements();
         if ($element < 300 && $this->viewHelpers()->isModuleAvailable(MODULE_REPAIR_DOCK)) { // fleet
             $wreckfield[$element] = floor($amount * (1 - ($config->fleet_debris_percentage / 100)));
-            $defendingPlayer['lost'] += $amount * ($e->cost($element)->metal + $e->cost($element)->crystal);
+            $defendingPlayer['lost'] += $amount * ($this->unitCostMetal((int) $element) + $this->unitCostCrystal((int) $element));
         }
 
         if ($element >= 400) { // defence
@@ -645,5 +669,107 @@ class BattleEngineRust extends AbstractBattleEngine
             $statsHandler->increment($defender->userId(), AdvancedStatsEnum::DESUNITS, $totalLost['attacker']);
             $statsHandler->increment($defender->userId(), AdvancedStatsEnum::LOSTUNITS, max(0, $unitsLost['defender'][$defender->userId()] ?? 0));
         }
+    }
+    private function bindBlueprintStats(array $attackers, array $defenders): void
+    {
+        $this->blueprintStats = CombatStatLookup::fromFleets($attackers + $defenders);
+    }
+
+    private function isCombatUnit(int $element): bool
+    {
+        if ($element <= 0) {
+            return false;
+        }
+        if ($this->blueprintStats?->has($element)) {
+            return true;
+        }
+        $e = $this->elements();
+
+        return $e->isFleet($element) || $e->isDefense($element);
+    }
+
+    private function isBlueprintShip(int $element): bool
+    {
+        return $this->blueprintStats?->isShip($element) ?? false;
+    }
+
+    private function isBlueprintTurret(int $element): bool
+    {
+        return $this->blueprintStats?->isTurret($element) ?? false;
+    }
+
+    private function isShipLike(int $element): bool
+    {
+        if ($this->isBlueprintShip($element)) {
+            return true;
+        }
+        if ($this->isBlueprintTurret($element)) {
+            return false;
+        }
+
+        return $element < 300;
+    }
+
+    private function unitCostMetal(int $element): int|float
+    {
+        if ($this->blueprintStats?->has($element)) {
+            return $this->blueprintStats->costMetal($element);
+        }
+
+        return $this->elements()->cost($element)->metal;
+    }
+
+    private function unitCostCrystal(int $element): int|float
+    {
+        if ($this->blueprintStats?->has($element)) {
+            return $this->blueprintStats->costCrystal($element);
+        }
+
+        return $this->elements()->cost($element)->crystal;
+    }
+
+    private function unitCapacity(int $element): int|float
+    {
+        if ($this->blueprintStats?->has($element)) {
+            return $this->blueprintStats->capacity($element);
+        }
+
+        return $this->elements()->capacity($element);
+    }
+
+    /**
+     * Debris of one lost stack. Blueprint stacks use factory cost_json × universe
+     * fleet_debris_percentage / def_debris_percentage (BlueprintDebrisMath), including silica.
+     * Classic stacks keep ElementCatalog metal/crystal × the same % (no silica column on classic costs).
+     *
+     * @return array{0: float, 1: float, 2: float} metal, crystal, silica
+     */
+    private function debrisForLoss(int $element, int|float $amount, object $config, bool $defenderSide): array
+    {
+        if ($amount <= 0) {
+            return [0.0, 0.0, 0.0];
+        }
+        if ($this->blueprintStats?->has($element)) {
+            $cost = [
+                'metal' => $this->blueprintStats->costMetal($element),
+                'crystal' => $this->blueprintStats->costCrystal($element),
+                'silica' => $this->blueprintStats->costSilica($element),
+            ];
+            $piece = $this->isBlueprintTurret($element)
+                ? BlueprintDebrisMath::turretDebris($cost, $amount, $config->def_debris_percentage)
+                : BlueprintDebrisMath::shipDebris($cost, $amount, $config->fleet_debris_percentage);
+
+            return [(float) $piece['metal'], (float) $piece['crystal'], (float) $piece['silica']];
+        }
+        $pct = ($defenderSide && $element >= 400)
+            ? $config->def_debris_percentage
+            : $config->fleet_debris_percentage;
+        $factor = $pct / 100;
+
+        return [
+            (float) ($this->elements()->cost($element)->metal * $amount * $factor),
+            (float) ($this->elements()->cost($element)->crystal * $amount * $factor),
+            0.0,
+        ];
     }
 }

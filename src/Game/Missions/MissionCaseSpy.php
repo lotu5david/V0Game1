@@ -1,5 +1,7 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
 /**
  *  2Moons
  *   by Jan-Otto Kröpke 2009-2016
@@ -22,6 +24,10 @@ use App\Game\Enum\MessageType;
 use App\Game\Enum\Mission;
 use App\Game\Core\StoredData;
 use App\Game\Core\ResourceUpdate;
+use App\Game\Assembly\DatabaseUnitInventory;
+use App\Game\Assembly\FleetCompositionView;
+use App\Game\Assembly\AssemblyCatalog;
+use App\Game\Core\UniverseRuleset;
 
 /**
  * Mission "espionage" (6): probes spy on a planet or moon and deliver a spy report; the defender may shoot them down.
@@ -30,10 +36,13 @@ class MissionCaseSpy extends MissionFunctions implements MissionInterface
 {
     use SpyMissionSupport;
 
+    /** @var list<int> */
+    private array $holdFleetIds = [];
+
     public function __construct($Fleet, \App\Game\Core\Database $db, \App\Game\Core\ConfigRegistry $configs, \App\Game\Core\Singleton $state)
     {
         parent::__construct($db, $configs, $state);
-        $this->_fleet = $Fleet;
+        $this->_fleet   = $Fleet;
     }
 
     /**
@@ -151,6 +160,11 @@ class MissionCaseSpy extends MissionFunctions implements MissionInterface
      */
     private function countShipsAndDefense(array $targetPlanet): int|float
     {
+        if ($this->usesNewEconomySpy()) {
+            return $this->compositionView()->totalQuantity(
+                $this->compositionView()->forPlanet((int) $targetPlanet['id'], $this->holdFleetIds),
+            );
+        }
         $e = $this->elements();
         $totalShipDefCount = 0;
         foreach (array_values($this->getPlanetFleet($targetPlanet)) as $ships) {
@@ -223,24 +237,26 @@ class MissionCaseSpy extends MissionFunctions implements MissionInterface
         }
 
         $reportData = [
-            'targetUserName'   => $targetUser['username'],
-            'time'             => $this->_fleet['stay_time'],
-            'targetInactive'   => $targetUser['onlinetime'] < $this->_fleet['stay_time'] - INACTIVE, // for the farm list's "woke up" marker
-            'stbEnabled'       => $stbSettings['stb_enabled'],
-            'danger'           => $danger,
-            'dangerClass'      => $dangerClass,
-            'smallCargoNeeded' => $smallCargoNeeded,
-            'largeCargoNeeded' => $largeCargoNeeded,
-            'energy'           => $energy,
-            'energyClass'      => $energyClass,
-            'spyData'          => $spyData,
-            'repair_order'     => $repair_order,
-            'targetPlanet'     => [
-                'name'        => $targetPlanet['name'],
-                'planet_type' => $targetPlanet['planet_type'],
-                'galaxy'      => $targetPlanet['galaxy'],
-                'system'      => $targetPlanet['system'],
-                'planet'      => $targetPlanet['planet'],
+            'newEconomy'        => $this->usesNewEconomySpy(),
+            'unitNames'         => $this->spyUnitNames(),
+            'targetUserName'    => $targetUser['username'],
+            'time'              => $this->_fleet['stay_time'],
+            'targetInactive'    => $targetUser['onlinetime'] < $this->_fleet['stay_time'] - INACTIVE, // for the farm list's "woke up" marker
+            'stbEnabled'        => $stbSettings['stb_enabled'],
+            'danger'            => $danger,
+            'dangerClass'       => $dangerClass,
+            'smallCargoNeeded'  => $smallCargoNeeded,
+            'largeCargoNeeded'  => $largeCargoNeeded,
+            'energy'            => $energy,
+            'energyClass'       => $energyClass,
+            'spyData'           => $spyData,
+            'repair_order'      => $repair_order,
+            'targetPlanet'      => [
+                'name'          => $targetPlanet['name'],
+                'planet_type'   => $targetPlanet['planet_type'],
+                'galaxy'        => $targetPlanet['galaxy'],
+                'system'        => $targetPlanet['system'],
+                'planet'        => $targetPlanet['planet'],
             ],
             'targetChance'      => $targetChance,
             'spyChance'         => $spyChance,
@@ -264,11 +280,11 @@ class MissionCaseSpy extends MissionFunctions implements MissionInterface
             INNER JOIN %%USERS_SETTINGS%% us ON u.`id` = us.`user_id` 
             WHERE u.`id` = :userId;';
         $senderUser = $db->selectSingle($sql, [
-            ':userId' => $this->_fleet['owner'],
+            ':userId'   => $this->_fleet['owner'],
         ]);
 
         $targetUser = $db->selectSingle($sql, [
-            ':userId' => $this->_fleet['target_owner'],
+            ':userId'   => $this->_fleet['target_owner'],
         ]);
 
         $sql = 'SELECT `name`, `planet_type` FROM %%PLANETS%% WHERE `id` = :planetId;';
@@ -302,8 +318,15 @@ class MissionCaseSpy extends MissionFunctions implements MissionInterface
         ]);
 
         foreach ($targetStayFleets as $fleetRow) {
+            $this->holdFleetIds[] = (int) $fleetRow['id'];
+            if ($this->usesNewEconomySpy()) {
+                continue;
+            }
             $fleetData = $this->fleetFunctions()->unserialize($fleetRow['ships']);
             foreach ($fleetData as $shipId => $shipAmount) {
+                if (FleetCompositionView::isTempId($shipId)) {
+                    continue;
+                }
                 $targetPlanet[$e->column($shipId)] += $shipAmount;
             }
         }
@@ -366,6 +389,10 @@ class MissionCaseSpy extends MissionFunctions implements MissionInterface
         $e = $this->elements();
         $spyData = [];
 
+        if ($this->usesNewEconomySpy()) {
+            return $this->collectNewEconomySpyData($classIDs, $senderUser, $targetPlanet);
+        }
+
         foreach ($classIDs as $classID => $elementIDs) {
             foreach ($elementIDs as $elementID) {
                 if (!$this->buildFunctions()->isEnabled($elementID)) {
@@ -406,6 +433,9 @@ class MissionCaseSpy extends MissionFunctions implements MissionInterface
     {
         $db = $this->db;
         $repair_order = [];
+        if ($this->usesNewEconomySpy()) {
+            return $repair_order;
+        }
         if ($spyFleet && $this->viewHelpers()->isModuleAvailable(MODULE_REPAIR_DOCK)) {
             // Wreck fields of moon fights are stored under the parent planet id
             $wreckPlanetID = $this->_fleet['end_id'];
@@ -502,10 +532,10 @@ class MissionCaseSpy extends MissionFunctions implements MissionInterface
 			WHERE ' . $whereCol . ' = :planetId;';
 
         $this->db->update($sql, [
-            ':metal'      => $fleetAmount * $e->cost(SHIP_PROBE)->metal * $config->fleet_debris_percentage / 100,
-            ':crystal'    => $fleetAmount * $e->cost(SHIP_PROBE)->crystal * $config->fleet_debris_percentage / 100,
+            ':metal'    => $fleetAmount * $e->cost(SHIP_PROBE)->metal * $config->fleet_debris_percentage / 100,
+            ':crystal'  => $fleetAmount * $e->cost(SHIP_PROBE)->crystal * $config->fleet_debris_percentage / 100,
             ':new_debris' => 1,
-            ':planetId'   => $this->_fleet['end_id'],
+            ':planetId' => $this->_fleet['end_id'],
         ]);
 
         $this->statsHandler->updateDestroyedAdvancedStats($this->_fleet['target_owner'], $this->_fleet['owner'], SHIP_PROBE, $fleetAmount);
@@ -527,5 +557,86 @@ class MissionCaseSpy extends MissionFunctions implements MissionInterface
     public function ReturnEvent()
     {
         $this->RestoreFleet();
+    }
+    private function usesNewEconomySpy(): bool
+    {
+        return UniverseRuleset::for((int) ($this->_fleet['universe'] ?? 0))->hasNewEconomy();
+    }
+
+    private function compositionView(): FleetCompositionView
+    {
+        return new FleetCompositionView(new DatabaseUnitInventory($this->db));
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function spyUnitNames(): array
+    {
+        $names = [];
+        foreach ($this->spyStackAttack as $key => $_) {
+            $names[$key] = (new FleetCompositionView(new DatabaseUnitInventory($this->db)))->displayName((string) $key);
+        }
+
+        return $names;
+    }
+
+    /**
+     * @param array<int, array<int, int>> $classIDs
+     * @param array<string, mixed>|false $senderUser
+     * @param array<string, mixed> $targetPlanet
+     * @return array<int, array<string, int>>
+     */
+    private function collectNewEconomySpyData(array $classIDs, array|false $senderUser, array $targetPlanet): array
+    {
+        $spyData = [];
+        $view = $this->compositionView();
+        $stacks = $view->forPlanet((int) $targetPlanet['id'], $this->holdFleetIds);
+        $this->spyStackAttack = [];
+        foreach ($stacks as $stack) {
+            $classID = $stack['kind'] === AssemblyCatalog::KIND_TURRET ? 400 : 200;
+            if (!isset($classIDs[$classID])) {
+                continue;
+            }
+            $qty = (int) $stack['quantity'];
+            if ($qty <= 0) {
+                continue;
+            }
+            $per = $qty > 0 ? (int) floor(($stack['cost']['metal'] ?? 0) / $qty) : 0; // placeholder unused
+            unset($per);
+            $attack = 0;
+            // per-unit attack is not in the stack total; re-read from first matching is unnecessary if we store it on stacks later.
+            $spyData[$classID][$stack['key']] = $qty;
+            $this->spyStackAttack[$stack['key']] = (int) ($stack['attack'] ?? 0);
+        }
+        // resources / buildings / research stay on official columns when those classes are visible
+        $e = $this->elements();
+        foreach ($classIDs as $classID => $elementIDs) {
+            if ($classID === 200 || $classID === 400) {
+                continue;
+            }
+            foreach ($elementIDs as $elementID) {
+                if (!$this->buildFunctions()->isEnabled($elementID)) {
+                    continue;
+                }
+                if (is_array($senderUser) && isset($targetPlanet[$e->column($elementID)])) {
+                    $spyData[$classID][$elementID] = $targetPlanet[$e->column($elementID)];
+                } elseif (isset($targetPlanet[$e->column($elementID)])) {
+                    $spyData[$classID][$elementID] = $targetPlanet[$e->column($elementID)];
+                }
+            }
+            if (is_array($senderUser) && ($senderUser['spyMessagesMode'] ?? 0) == 1 && isset($spyData[$classID])) {
+                $spyData[$classID] = array_filter($spyData[$classID]);
+            }
+        }
+        if (is_array($senderUser) && ($senderUser['spyMessagesMode'] ?? 0) == 1) {
+            foreach ([200, 400] as $classID) {
+                if (isset($spyData[$classID])) {
+                    $spyData[$classID] = array_filter($spyData[$classID]);
+                }
+            }
+        }
+
+        return $spyData;
     }
 }

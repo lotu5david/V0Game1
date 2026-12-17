@@ -18,7 +18,7 @@ use Symfony\Component\HttpFoundation\Response;
 class LiveEventsController extends AbstractGameController
 {
     /** polls are read only: no resource update of the current planet */
-    protected bool $disableEcoSystem = true;
+    protected $disableEcoSystem = true;
 
     /**
      * JSON feed of the fleet events of the overview (same table as the page): events with plain-text line, mission,

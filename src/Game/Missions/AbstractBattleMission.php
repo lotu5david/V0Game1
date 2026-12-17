@@ -1,5 +1,7 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
 /**
  *  2Moons
  *   by Jan-Otto Kröpke 2009-2016
@@ -86,7 +88,7 @@ abstract class AbstractBattleMission extends MissionFunctions implements Mission
             WHERE u.`id` = :userId;"
             : "SELECT * FROM %%USERS%% WHERE `id` = :userId;";
         $targetUser = $db->selectSingle($sql, [
-            ':userId' => $targetPlanet['id_owner'],
+            ':userId'   => $targetPlanet['id_owner'],
         ]);
 
         $planetUpdater = new ResourceUpdate($this->db, $this->configs, $this->state);
@@ -159,21 +161,23 @@ abstract class AbstractBattleMission extends MissionFunctions implements Mission
         $db = $this->db;
         $debris = [];
         $planetDebris = [];
-        $debrisResource = [RESOURCE_METAL, RESOURCE_CRYSTAL];
+        $debrisResource = [RESOURCE_METAL, RESOURCE_CRYSTAL, RESOURCE_SILICA];
 
         if ($this->_fleet['end_type'] == PlanetType::Moon->value) {
             // Use planet debris, if attack on moons
-            $sql = "SELECT `der_metal`, `der_crystal` FROM %%PLANETS%% WHERE `id_luna` = :moonId FOR UPDATE;";
+            $sql = "SELECT `der_metal`, `der_crystal`, `der_silica` FROM %%PLANETS%% WHERE `id_luna` = :moonId FOR UPDATE;";
             $targetDebris = $db->selectSingle($sql, [
-                ':moonId' => $this->_fleet['end_id'],
+                ':moonId'   => $this->_fleet['end_id'],
             ]);
             $targetPlanet['der_metal'] += $targetDebris['der_metal'];
             $targetPlanet['der_crystal'] += $targetDebris['der_crystal'];
+            $targetPlanet['der_silica'] = ($targetPlanet['der_silica'] ?? 0) + ($targetDebris['der_silica'] ?? 0);
         }
 
         foreach ($debrisResource as $elementID) {
             $debris[$elementID] = $combatResult->debris->total($elementID);
-            $planetDebris[$elementID] = $targetPlanet['der_' . $e->column($elementID)] + $debris[$elementID];
+            $col = 'der_' . $e->column($elementID);
+            $planetDebris[$elementID] = (float) ($targetPlanet[$col] ?? 0) + $debris[$elementID];
         }
 
         return [$debris, $planetDebris];
@@ -263,6 +267,9 @@ abstract class AbstractBattleMission extends MissionFunctions implements Mission
      *
      * @param array<mixed> $planetDebris
      */
+    /**
+     * Persists der_metal / der_crystal / der_silica (design 4.7). 重氢 and 星徽 never written.
+     */
     protected function writeDebris(array $planetDebris): void
     {
         $db = $this->db;
@@ -275,14 +282,16 @@ abstract class AbstractBattleMission extends MissionFunctions implements Mission
         $sql = "UPDATE %%PLANETS%% SET
             `der_metal` = :metal,
             `der_crystal` = :crystal,
+            `der_silica` = :silica,
             `tf_active` = :new_debris
             WHERE $debrisType = :planetId;";
 
         $db->update($sql, [
-            ':metal'      => $planetDebris[901],
-            ':crystal'    => $planetDebris[902],
+            ':metal'    => $planetDebris[RESOURCE_METAL] ?? $planetDebris[901] ?? 0,
+            ':crystal'  => $planetDebris[RESOURCE_CRYSTAL] ?? $planetDebris[902] ?? 0,
+            ':silica'   => $planetDebris[RESOURCE_SILICA] ?? $planetDebris[904] ?? 0,
             ':new_debris' => 1,
-            ':planetId'   => $this->_fleet['end_id'],
+            ':planetId' => $this->_fleet['end_id'],
         ]);
     }
 
@@ -301,10 +310,10 @@ abstract class AbstractBattleMission extends MissionFunctions implements Mission
             WHERE `id` = :planetId;';
 
         $db->update($sql, [
-            ':metal'     => $stealResource[901],
-            ':crystal'   => $stealResource[902],
-            ':deuterium' => $stealResource[903],
-            ':planetId'  => $this->_fleet['end_id'],
+            ':metal'        => $stealResource[901],
+            ':crystal'      => $stealResource[902],
+            ':deuterium'    => $stealResource[903],
+            ':planetId'     => $this->_fleet['end_id'],
         ]);
     }
 

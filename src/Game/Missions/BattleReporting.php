@@ -1,5 +1,7 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
 /**
  *  2Moons
  *   by Jan-Otto Kröpke 2009-2016
@@ -169,7 +171,7 @@ trait BattleReporting
             ':reportId' => $reportID,
             ':time'     => $this->_fleet['arrival_time'],
             ':universe' => $this->_fleet['universe'],
-            ':galaxy'   => $this->_fleet['end_galaxy'],
+            ':galaxy'	=> $this->_fleet['end_galaxy'],
             ':result'   => $combatResult->won,
         ]);
 

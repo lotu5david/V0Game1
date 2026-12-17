@@ -74,17 +74,10 @@
   </span>
 {% endmacro %}
 
-{# Not affordable: the "buildable in" countdown when it can be computed, storage overflow warning when cost > storage, otherwise "missing resources". #}
+{# Not affordable: the "buildable in" countdown when it can be computed, otherwise the "missing resources" line. #}
 {% macro missing(Element) %}
-  {% if Element.timetobuild is defined and Element.timetobuild > 0 %}
+  {% if Element.timetobuild is defined and Element.timetobuild != 0 %}
     <span class="hint">{{ LNG.whenbuildable }}: <span class="buildcountdown bold" timestamp="{{ Element.timetobuild }}"></span></span>
-  {% elseif Element.timetobuild is defined and Element.timetobuild < 0 %}
-    {% set mask = -Element.timetobuild %}
-    {% set over = [] %}
-    {% if (mask % 2) >= 1 %}{% set over = over|merge([LNG.tech[901]]) %}{% endif %}
-    {% if ((mask // 2) % 2) >= 1 %}{% set over = over|merge([LNG.tech[902]]) %}{% endif %}
-    {% if ((mask // 4) % 2) >= 1 %}{% set over = over|merge([LNG.tech[903]]) %}{% endif %}
-    <span class="reason reason--bad">{{ icon('triangle-alert') }} {{ LNG.format('bd_exceeds_storage', over|join(', ')) }}</span>
   {% else %}
     <span class="reason reason--bad">{{ LNG.bd_remaining }}</span>
   {% endif %}
@@ -100,31 +93,67 @@
 #}
 {% macro card(ID, Element, o) %}
   {% import _self as b %}
+  {# Hover content is HTML for the engine tooltip() (data-tooltip-ref), not plain data-tip. #}
+  {% set descText = LNG.shortDescription[ID]|default('')|striptags|trim %}
+  {% set energyLine = '' %}
+  {% if Element.infoEnergy is defined and Element.infoEnergy and not Element.requirements %}
+    {% set energyLine = (LNG.bd_next_level ~ ' ' ~ LNG.format(Element.infoEnergy.consumes ? 'bd_need_engine' : 'bd_more_engine', Element.infoEnergy.amount, LNG.tech[911]))|striptags|trim %}
+  {% endif %}
+  {% set includeHoverCosts = o.costs is not defined or o.costs %}
+  {% set hasHoverCosts = includeHoverCosts and Element.costResources is defined and Element.costResources %}
+  {% set hoverHtml %}
+    <div class="card-tip">
+      {% if descText %}<p class="card-tip__desc">{{ descText }}</p>{% endif %}
+      {% if energyLine %}<p class="card-tip__energy">{{ energyLine }}</p>{% endif %}
+      {% if Element.requirements %}
+        <p class="card-tip__label"><b>{{ LNG.tt_requirements|default('前置条件')|trim }}</b></p>
+        <ul class="card-tip__list">
+          {% for requireID, NeedLevel in Element.requirements %}
+            <li class="{% if NeedLevel.own < NeedLevel.count %}colorNegative{% else %}colorPositive{% endif %}">{{ LNG.tech[requireID] }} {{ NeedLevel.own }}/{{ NeedLevel.count }}{% if NeedLevel.own < NeedLevel.count %}（未满足）{% endif %}</li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+      {% if hasHoverCosts %}
+        <p class="card-tip__label"><b>升级费用</b></p>
+        <ul class="card-tip__list">
+          {% for RessID, RessAmount in Element.costResources %}
+            {% set missing = Element.costOverflow[RessID]|default(0) %}
+            <li{% if missing > 0 %} class="colorNegative"{% endif %}>{{ LNG.tech[RessID] }}：{{ pretty_number(RessAmount) }}{% if missing > 0 %} · {{ LNG.bd_available|trim }} {{ pretty_number(RessAmount - missing) }} · {{ LNG.bd_missing }} {{ pretty_number(missing) }}{% endif %}</li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    </div>
+  {% endset %}
+  {% set hasHover = descText or energyLine or Element.requirements or hasHoverCosts %}
   <article class="card infos{% if o.cls is defined %} {{ o.cls }}{% endif %}{% if o.locked|default(false) %} is-locked unavailable{% endif %}{% if o.queued|default(false) %} is-queued{% endif %}"{% if o.domId is defined %} id="{{ o.domId }}"{% endif %}>
-    <a href="#" class="card__art" data-action="dialog-info" data-id="{{ ID }}" tabindex="-1" aria-hidden="true">
-      <img src="{{ theme_asset('gebaeude/' ~ ID ~ '.gif') }}" alt="" width="120" height="120"{% if o.index is not defined or o.index >= 4 %} loading="lazy"{% endif %} decoding="async">
+    <div class="card__art{% if hasHover %} tooltip{% endif %}"{% if hasHover %} {{ tooltip(hoverHtml) }}{% endif %}>
+    <a href="#" class="card__art-hit" data-action="dialog-info" data-id="{{ ID }}" tabindex="-1" aria-hidden="true">
+      <img src="{{ theme_asset('gebaeude/' ~ ID ~ '.gif') }}" alt="" width="120" height="120">
       {% if o.chip is defined %}{{ o.chip }}{% elseif o.level is defined and o.level is not null %}
         <span class="card__level">{{ LNG.tt_lv_short|trim }} <b>{{ o.level }}</b>{% if o.queued|default(false) %} &rarr; <b>{{ o.levelTo }}</b>{% endif %}{% if o.maxLevel is defined and o.maxLevel != 255 %}<span class="card__level-max">/{{ o.maxLevel }}</span>{% endif %}</span>
       {% endif %}
     </a>
+    </div>
     <div class="card__body">
       <div class="card__head">
         <div class="card__title">
-          <h3><a href="#" class="info-link" data-action="dialog-info" data-id="{{ ID }}" title="{{ LNG.tt_requirements }} / {{ LNG.fcm_info }}">{{ LNG.tech[ID] }}</a>{% if o.sub is defined %} {{ o.sub }}{% endif %}</h3>
+          <h3{% if hasHover %} class="tooltip" {{ tooltip(hoverHtml) }}{% endif %}><a href="#" class="info-link" data-action="dialog-info" data-id="{{ ID }}">{{ LNG.tech[ID] }}</a>{% if o.sub is defined %} {{ o.sub }}{% endif %}</h3>
           {% if o.watch is defined %}{{ o.watch }}{% endif %}
         </div>
-        {% if (o.desc is not defined or o.desc) %}<p class="card__desc">{{ LNG.shortDescription[ID] }}</p>{% endif %}
       </div>
-      <div class="card__mid">{% if Element.requirements %}{{ b.reqs(Element.requirements) }}{% endif %}{% if o.extra is defined %}{{ o.extra }}{% endif %}</div>
-      <div class="card__costs">{% if (o.costs is not defined or o.costs) %}{{ b.costs(Element) }}{% endif %}{% if o.note is defined %}{{ o.note }}{% endif %}</div>
+      <div class="card__mid">{% if o.cardReqs|default(false) and Element.requirements %}{{ b.reqs(Element.requirements) }}{% endif %}{% if o.extra is defined %}{{ o.extra }}{% endif %}</div>
+      <div class="card__costs">{% if o.cardCosts|default(false) and (o.costs is not defined or o.costs) %}{{ b.costs(Element) }}{% endif %}{% if o.note is defined %}{{ o.note }}{% endif %}</div>
       {% if o.watched|default(false) %}{{ b.watchline(Element.shortfall, o.target) }}{% endif %}
-      <div class="card__tools">{% if o.tools is defined %}{{ o.tools }}{% endif %}</div>
+      <div class="card__tools"></div>
     </div>
     {% if (o.foot is not defined or o.foot) %}<footer class="card__foot">
       <span class="when">
         {% if (o.time is not defined or o.time) %}{{ b.time(Element.elementTime) }}{% endif %}
         {% if o.done is defined and o.done %}<small>&rarr; {{ b.clock(o.done, o.tz|default('UTC')) }}</small>{% endif %}
       </span>
+      {% if o.tools is defined and o.tools|trim %}
+        <span class="card__tools card__tools--foot">{{ o.tools }}</span>
+      {% endif %}
       {{ o.action|default('') }}
     </footer>{% endif %}
   </article>

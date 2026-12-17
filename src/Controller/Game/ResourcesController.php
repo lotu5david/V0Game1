@@ -1,5 +1,7 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
 /**
  *  2Moons
  *   by Jan-Otto Kröpke 2009-2016
@@ -25,136 +27,110 @@ use App\Game\Engagement\Events\EventModifiers;
 use App\Game\Engagement\Relics\RelicCatalog;
 use App\Game\Engagement\Relics\RelicPageData;
 use App\Game\Core\Universe;
+use App\Game\Core\UniverseRuleset;
+use App\Game\Economy\NewEconomyProduction;
+use App\Game\Economy\NewEconomyUiText;
+use App\Game\Economy\WarehousePolicy;
+use App\Game\Economy\CommandGoalHooks;
+use App\Game\Economy\CommandGoalService;
 
 /** Resource settings: production table of the current planet and production levels (actions: show, send). */
 #[\App\Controller\RequireModule('MODULE_RESSOURCE_LIST')]
 class ResourcesController extends AbstractGameController
 {
     /**
-     * Saves the production levels (POST prod[<resource id>] = 0..10 in steps of 10%, or action=all_up / all_down to
-     * set all non-moon planets to 100% / 0%). Not in vacation mode. Locks the user row first, then the planet row(s),
-     * updates them and clears `eco_hash` so production is recalculated. Redirects back.
+     * Saves the production levels (POST prod[<resource id>] = 0..10 in steps of 10%). Not in vacation mode. Locks the planet row, only
+     * accepts columns `<resource>_porcent` that exist on the planet, locks the user row first, updates them and clears `eco_hash` so the production is recalculated.
+     * Redirects back.
      */
     #[GameRoute('game', 'game/resources', 'resources', 'send', ['POST'])]
     public function send(): Response
     {
+        $e = $this->elements();
         if ($this->state->USER['urlaubs_modus'] == 0) {
-            $action = $this->input()->string('action');
-            if ($action === 'all_up' || $action === 'all_down') {
-                $this->setAllPlanetsProduction($action === 'all_up' ? 10 : 0);
-            } else {
-                $this->saveCurrentPlanetProduction();
+            $productionValues = [];
+            if (!isset($this->state->requestPost['prod'])) {
+                $this->state->requestPost['prod'] = [];
             }
+
+            $db = $this->db;
+            $db->startTransaction();
+
+            // User row first, then the planet (the order everywhere else). The page-start copy of the user is stale under concurrent
+            // requests and the recalculation below writes its research queue back.
+            $locked = $db->selectSingle('SELECT * FROM %%USERS%% WHERE id = :userId FOR UPDATE;', [':userId' => $this->state->USER['id']]);
+            if (!empty($locked)) {
+                $this->state->USER = array_merge($this->state->USER, $locked);
+            }
+
+            $param = [':planetId' => $this->state->PLANET['id']];
+            $sql = "SELECT * FROM %%PLANETS%% WHERE id = :planetId FOR UPDATE;";
+            $this->state->PLANET = $db->selectSingle($sql, $param);
+
+            foreach ($this->state->requestPost['prod'] as $resourceId => $Value) {
+                if ($e->find((int) $resourceId) === null) {
+                    continue;
+                }
+                $FieldName = $e->column($resourceId) . '_porcent';
+                if (!isset($this->state->PLANET[$FieldName]) || !in_array($Value, range(0, 10))) {
+                    continue;
+                }
+
+                $productionValues[$FieldName] = (int) $Value;
+                $this->state->PLANET[$FieldName] = (int) $Value;
+            }
+
+            if (!empty($productionValues)) {
+                $db->updateRows('PLANETS', $productionValues, ['id' => $this->state->PLANET['id']], ['eco_hash' => "''"]);
+                $this->state->PLANET['eco_hash'] = '';
+
+                [$this->state->USER, $this->state->PLANET] = $this->ecoObj->CalcResource($this->state->USER, $this->state->PLANET, true, $this->state->runtime->timestamp + 1);
+            }
+
+            $this->saveWarehouseShares($db);
+
+            $db->commit();
         }
 
         return $this->redirectToRoute('game_resources_show');
     }
 
     /**
-     * Applies POST prod[<resource id>] percentages (0..10) to the current planet inside a transaction.
-     */
-    private function saveCurrentPlanetProduction(): void
-    {
-        $e = $this->elements();
-        $productionValues = [];
-        if (!isset($this->state->requestPost['prod'])) {
-            $this->state->requestPost['prod'] = [];
-        }
-
-        $db = $this->db;
-        $db->startTransaction();
-
-        // User row first, then the planet (the order everywhere else). The page-start copy of the user is stale under concurrent
-        // requests and the recalculation below writes its research queue back.
-        $locked = $db->selectSingle('SELECT * FROM %%USERS%% WHERE id = :userId FOR UPDATE;', [':userId' => $this->state->USER['id']]);
-        if (!empty($locked)) {
-            $this->state->USER = array_merge($this->state->USER, $locked);
-        }
-
-        $this->state->PLANET = $db->selectSingle('SELECT * FROM %%PLANETS%% WHERE id = :planetId FOR UPDATE;', [':planetId' => $this->state->PLANET['id']]);
-        // settle up to now at the old percentages first: the new ones must not apply to the elapsed time
-        [$this->state->USER, $this->state->PLANET] = $this->ecoObj->CalcResource($this->state->USER, $this->state->PLANET, true);
-
-        foreach ($this->state->requestPost['prod'] as $resourceId => $Value) {
-            if ($e->find((int) $resourceId) === null) {
-                continue;
-            }
-            $FieldName = $e->column($resourceId) . '_porcent';
-            if (!isset($this->state->PLANET[$FieldName]) || !in_array($Value, range(0, 10))) {
-                continue;
-            }
-
-            $productionValues[$FieldName] = (int) $Value;
-            $this->state->PLANET[$FieldName] = (int) $Value;
-        }
-
-        if (!empty($productionValues)) {
-            $db->updateRows('PLANETS', $productionValues, ['id' => $this->state->PLANET['id']], ['eco_hash' => "''"]);
-            $this->state->PLANET['eco_hash'] = '';
-            [$this->state->USER, $this->state->PLANET] = $this->ecoObj->CalcResource($this->state->USER, $this->state->PLANET, true, $this->state->runtime->timestamp + 1);
-        }
-
-        $db->commit();
-    }
-
-    /**
-     * Sets every mine/energy production percentage to $level (0 or 10) across all of the player's non-moon planets
-     * in a single transaction and recalculates each planet's production.
-     */
-    private function setAllPlanetsProduction(int $level): void
-    {
-        $e = $this->elements();
-        $db = $this->db;
-        $db->startTransaction();
-
-        $locked = $db->selectSingle('SELECT * FROM %%USERS%% WHERE id = :userId FOR UPDATE;', [':userId' => $this->state->USER['id']]);
-        if (!empty($locked)) {
-            $this->state->USER = array_merge($this->state->USER, $locked);
-        }
-
-        $planets = $db->select(
-            'SELECT * FROM %%PLANETS%% WHERE id_owner = :userId AND planet_type = :planetType AND destruyed = 0 FOR UPDATE;',
-            [
-                ':userId'     => $this->state->USER['id'],
-                ':planetType' => PlanetType::Planet->value,
-            ],
-        );
-
-        foreach ($planets as $planet) {
-            // settle every planet up to now at its old percentages before switching them
-            [$this->state->USER, $planet] = $this->ecoObj->CalcResource($this->state->USER, $planet, true);
-            $productionValues = [];
-            foreach ($e->ids('prod') as $prodId) {
-                $fieldName = $e->column($prodId) . '_porcent';
-                if (!array_key_exists($fieldName, $planet)) {
-                    continue;
-                }
-                $productionValues[$fieldName] = $level;
-                $planet[$fieldName] = $level;
-            }
-
-            if (empty($productionValues)) {
-                continue;
-            }
-
-            $db->updateRows('PLANETS', $productionValues, ['id' => $planet['id']], ['eco_hash' => "''"]);
-            $planet['eco_hash'] = '';
-            [$this->state->USER, $planet] = $this->ecoObj->CalcResource($this->state->USER, $planet, true, $this->state->runtime->timestamp + 1);
-            if ((int) $planet['id'] === (int) $this->state->PLANET['id']) {
-                $this->state->PLANET = $planet;
-            }
-        }
-
-        $db->commit();
-    }
-
-    /**
      * Resource settings page: per-resource production breakdown of the current planet (plus, minus, bonus), storage capacity and the production level
      * selectors saved by send().
      */
+    /**
+     * 「领取生产」: snapshots current production and starts the 电能比 ≥ 1
+     * four-hour window for daily command goal (2). Resources already accrue
+     * automatically; this is the explicit collect action required by design 3.6.
+     */
+    #[GameRoute('game', 'game/resources/collect', 'resources', 'collect', ['POST'])]
+    public function collect(): Response
+    {
+        $universe = (int) $this->state->USER['universe'];
+        if (!UniverseRuleset::for($universe)->hasNewEconomy()) {
+            return $this->redirectToRoute('game_resources_show');
+        }
+        [$this->state->USER, $this->state->PLANET] = $this->ecoObj->CalcResource(
+            $this->state->USER,
+            $this->state->PLANET,
+            true,
+            $this->state->runtime->timestamp,
+        );
+        $goals = CommandGoalHooks::service($this->db, $universe);
+        $ratio = CommandGoalService::energyRatioFromPlanet($this->state->PLANET);
+        $goals?->onProductionCollected((int) $this->state->USER['id'], $ratio, (int) $this->state->runtime->timestamp);
+
+        return $this->redirectToRoute('game_resources_show', ['collected' => 1]);
+    }
+
     #[GameRoute('game', 'game/resources', 'resources')]
     public function show(): Response
     {
+        if (UniverseRuleset::for((int) $this->state->USER['universe'])->hasNewEconomy()) {
+            return $this->showNewEconomy();
+        }
+
         $LNG = $this->state->LNG;
         $config = $this->configs->get();
         $basicIncome = $this->basicIncome($config);
@@ -176,31 +152,28 @@ class ResourcesController extends AbstractGameController
         );
 
         $productionList = $this->withoutBonusFusionEnergy($productionList, $bonusProduction);
-        $upgradeRoi = $this->upgradeRoi($productionList, $bonusProduction, $config);
 
         return $this->render('game/page.resources.default.html.twig', [
-            'currentPlanetId'              => (int) $this->state->PLANET['id'],
-            'header'                       => $LNG->format('rs_production_on_planet', $this->state->PLANET['name']),
-            'prodSelector'                 => $prodSelector,
-            'productionList'               => $productionList,
-            'upgradeRoi'                   => $upgradeRoi,
-            'basicProduction'              => $basicProduction,
-            'totalProduction'              => $totalProduction,
-            'bonusProduction'              => $bonusProduction,
-            'positionBasedRessourceBonus'  => $positionBasedRessourceBonus,
-            'bonusProductionPositionBased' => $bonusProductionPositionBased,
-            'dailyProduction'              => $this->periodProduction($totalProduction, 24),
-            'energyShortage'               => $this->energyShortage($totalProduction, $config),
-            'weeklyProduction'             => $this->periodProduction($totalProduction, 168),
-            'storage'                      => $this->storageList(),
-            'fullIn'                       => $this->secondsUntilFull($totalProduction),
+            'header'                            => $LNG->format('rs_production_on_planet', $this->state->PLANET['name']),
+            'prodSelector'                      => $prodSelector,
+            'productionList'                    => $productionList,
+            'basicProduction'                   => $basicProduction,
+            'totalProduction'                   => $totalProduction,
+            'bonusProduction'                   => $bonusProduction,
+            'positionBasedRessourceBonus'       => $positionBasedRessourceBonus,
+            'bonusProductionPositionBased'      => $bonusProductionPositionBased,
+            'dailyProduction'                   => $this->periodProduction($totalProduction, 24),
+            'energyShortage'                    => $this->energyShortage($totalProduction, $config),
+            'weeklyProduction'                  => $this->periodProduction($totalProduction, 168),
+            'storage'                           => $this->storageList(),
+            'fullIn'                            => $this->secondsUntilFull($totalProduction),
             ...$this->processingTechs(),
-            'metalBonusPercent'     => $metal_bonus_percent * 100,
-            'crystalBonusPercent'   => $crystal_bonus_percent * 100,
-            'deuteriumBonusPercent' => $deuterium_bonus_percent * 100,
-            'catchUpLine'           => $this->catchUpLine(),
-            'relicProduction'       => $relicProduction,
-            'relics'                => $this->relicsContext(),
+            'metalBonusPercent'                 => $metal_bonus_percent * 100,
+            'crystalBonusPercent'               => $crystal_bonus_percent * 100,
+            'deuteriumBonusPercent'             => $deuterium_bonus_percent * 100,
+            'catchUpLine'                       => $this->catchUpLine(),
+            'relicProduction'                   => $relicProduction,
+            'relics'                            => $this->relicsContext(),
         ]);
     }
 
@@ -214,9 +187,9 @@ class ResourcesController extends AbstractGameController
         $e = $this->elements();
 
         return [
-            RESOURCE_METAL   => $this->viewHelpers()->shortlyNumber($this->state->PLANET[$e->column(RESOURCE_METAL) . '_max']),
+            RESOURCE_METAL => $this->viewHelpers()->shortlyNumber($this->state->PLANET[$e->column(RESOURCE_METAL) . '_max']),
             RESOURCE_CRYSTAL => $this->viewHelpers()->shortlyNumber($this->state->PLANET[$e->column(RESOURCE_CRYSTAL) . '_max']),
-            RESOURCE_DEUT    => $this->viewHelpers()->shortlyNumber($this->state->PLANET[$e->column(RESOURCE_DEUT) . '_max']),
+            RESOURCE_DEUT => $this->viewHelpers()->shortlyNumber($this->state->PLANET[$e->column(RESOURCE_DEUT) . '_max']),
         ];
     }
 
@@ -229,10 +202,10 @@ class ResourcesController extends AbstractGameController
     private function basicProduction(array $basicIncome, object $config): array
     {
         return [
-            RESOURCE_METAL   => $basicIncome[RESOURCE_METAL] * ($config->resource_multiplier / 2500),
+            RESOURCE_METAL => $basicIncome[RESOURCE_METAL] * ($config->resource_multiplier / 2500),
             RESOURCE_CRYSTAL => $basicIncome[RESOURCE_CRYSTAL] * ($config->resource_multiplier / 2500),
-            RESOURCE_DEUT    => $basicIncome[RESOURCE_DEUT] * ($config->resource_multiplier / 2500),
-            RESOURCE_ENERGY  => $basicIncome[RESOURCE_ENERGY] * $config->energy_multiplier,
+            RESOURCE_DEUT => $basicIncome[RESOURCE_DEUT] * ($config->resource_multiplier / 2500),
+            RESOURCE_ENERGY => $basicIncome[RESOURCE_ENERGY] * $config->energy_multiplier,
         ];
     }
 
@@ -259,193 +232,12 @@ class ResourcesController extends AbstractGameController
      */
     private function periodProduction(array $totalProduction, int $hours): array
     {
-        return [
-            RESOURCE_METAL   => $totalProduction[RESOURCE_METAL] * $hours,
-            RESOURCE_CRYSTAL => $totalProduction[RESOURCE_CRYSTAL] * $hours,
-            RESOURCE_DEUT    => $totalProduction[RESOURCE_DEUT] * $hours,
-            RESOURCE_ENERGY  => $totalProduction[RESOURCE_ENERGY],
-        ];
-    }
-
-    /**
-     * Next-level ROI rows for the planet's producers and storages: price, build time, hourly production/storage
-     * change and simple payback in hours; affordable rows with a positive payback first. Uses the same formulas as
-     * the production table and adds no query.
-     *
-     * @param array<int, array<string, mixed>> $productionList current production rows
-     * @param array<int, int|float> $bonusProduction research bonus per resource (fusion energy adjustment)
-     * @return list<array<string, mixed>>
-     */
-    private function upgradeRoi(array $productionList, array $bonusProduction, object $config): array
-    {
-        $elements = $this->elements();
-        $userModel = $this->models()->user($this->state->USER);
-        $planetModel = $this->models()->planet($this->state->PLANET);
-        $rows = [];
-        foreach (array_merge($elements->ids('prod'), $elements->ids('storage')) as $id) {
-            if (!$this->buildFunctions()->isEnabled($id)) {
-                continue;
-            }
-            $level = (int) ($this->state->PLANET[$elements->column($id)] ?? 0);
-            $maxLevel = $elements->get($id)->maxLevel;
-            if ($maxLevel !== null && $level >= $maxLevel) {
-                continue;
-            }
-            $rows[] = $this->roiRow($id, $level, $productionList, $bonusProduction, $config, $userModel, $planetModel);
+        $out = [];
+        foreach ($totalProduction as $id => $value) {
+            $out[$id] = $id === RESOURCE_ENERGY ? $value : $value * $hours;
         }
 
-        return $this->rankRoiRows($rows);
-    }
-
-    /**
-     * One next-level ROI row for a producer or storage building.
-     *
-     * @param array<int, array<string, mixed>> $productionList current production rows
-     * @param array<int, int|float> $bonusProduction research bonus per resource
-     * @return array<string, mixed>
-     */
-    private function roiRow(int $id, int $level, array $productionList, array $bonusProduction, object $config, object $userModel, object $planetModel): array
-    {
-        $cost = $this->buildFunctions()->elementPriceFor($userModel, $planetModel, $id, false, $level + 1);
-        $seconds = (int) round($this->buildFunctions()->buildingTimeFor($userModel, $planetModel, $id, $cost, false, null, 0));
-        $isStorage = in_array($id, $this->elements()->ids('storage'), true);
-        $delta = $isStorage ? $this->storageDelta($id, $level) : $this->productionDelta($id, $level, $productionList, $bonusProduction, $config);
-        $totalCost = (float) ($cost[RESOURCE_METAL] ?? 0) + (float) ($cost[RESOURCE_CRYSTAL] ?? 0) + (float) ($cost[RESOURCE_DEUT] ?? 0);
-        $gain = max(0.0, (float) ($delta[RESOURCE_METAL] ?? 0)) + max(0.0, (float) ($delta[RESOURCE_CRYSTAL] ?? 0)) + max(0.0, (float) ($delta[RESOURCE_DEUT] ?? 0));
-
-        return [
-            'id'   => $id, 'level' => $level + 1, 'storage' => $isStorage,
-            'cost' => [
-                RESOURCE_METAL => (float) ($cost[RESOURCE_METAL] ?? 0), RESOURCE_CRYSTAL => (float) ($cost[RESOURCE_CRYSTAL] ?? 0),
-                RESOURCE_DEUT  => (float) ($cost[RESOURCE_DEUT] ?? 0),
-            ],
-            'seconds'    => $seconds, 'delta' => $delta, 'payback' => $gain > 0 ? round($totalCost / $gain, 1) : null,
-            'affordable' => $this->isAffordable($userModel, $planetModel, $id, $cost),
-        ];
-    }
-
-    /**
-     * Adds payback bar widths and sorts the ROI rows: affordable rows with the shortest payback first.
-     *
-     * @param list<array<string, mixed>> $rows ROI rows
-     * @return list<array<string, mixed>>
-     */
-    private function rankRoiRows(array $rows): array
-    {
-        $cheapest = null;
-        foreach ($rows as $row) {
-            if ($row['payback'] !== null && ($cheapest === null || $row['payback'] < $cheapest)) {
-                $cheapest = $row['payback'];
-            }
-        }
-        foreach ($rows as &$row) {
-            $row['bar'] = $row['payback'] !== null && $cheapest !== null && $row['payback'] > 0 ? (int) max(4, min(100, round($cheapest / $row['payback'] * 100))) : 0;
-        }
-        unset($row);
-        usort($rows, static function (array $a, array $b): int {
-            if ($a['affordable'] !== $b['affordable']) {
-                return $a['affordable'] ? -1 : 1;
-            }
-            return ($a['payback'] ?? PHP_FLOAT_MAX) <=> ($b['payback'] ?? PHP_FLOAT_MAX);
-        });
-
-        return $rows;
-    }
-
-    /**
-     * Whether the next level costs fit the planet's current stock (the same check the build card uses).
-     *
-     * @param array<int, float|int> $cost
-     */
-    private function isAffordable(object $userModel, object $planetModel, int $id, array $cost): bool
-    {
-        foreach ($this->buildFunctions()->restPriceFor($userModel, $planetModel, $id, $cost) as $missing) {
-            if ($missing > 0) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    /**
-     * Hourly production change of the next level of a producer (same multipliers and energy throttle as the table).
-     *
-     * @param array<int, array<string, mixed>> $productionList current rows
-     * @param array<int, int|float> $bonusProduction research bonus per resource
-     * @return array<int, float>
-     */
-    private function productionDelta(int $id, int $level, array $productionList, array $bonusProduction, object $config): array
-    {
-        $elements = $this->elements();
-        $currentRow = $productionList[$id]['production'] ?? [];
-        $energyTech = $this->state->USER[$elements->column(ENERGY_TECH)];
-        $temp = $this->state->PLANET['temp_max'];
-        $factor = $this->state->PLANET[$elements->column($id) . '_porcent'] ?? 10;
-        $prodLevel = $this->state->PLANET['energy_used'] != 0 ? min(1, $this->state->PLANET['energy'] / abs($this->state->PLANET['energy_used'])) : 1;
-        $next = [];
-        foreach (array_merge([], $elements->resourceIds(1), $elements->resourceIds(2)) as $resId) {
-            $formula = $elements->productionFormula($id, $resId);
-            if ($formula === null) {
-                continue;
-            }
-            $value = FormulaEvaluator::evaluate($formula, [
-                'BuildLevel'       => $level + 1,
-                'BuildLevelFactor' => $factor,
-                'BuildEnergy'      => $energyTech,
-                'BuildTemp'        => $temp,
-            ]);
-            if (in_array($resId, $elements->resourceIds(2))) {
-                $value *= $config->energy_multiplier;
-                if ($value > 0 && in_array($id, [solar_plant, SHIP_SOLSAT], true)) {
-                    $value *= $this->eventModifiers()->factor($this->player()->universe, EventModifiers::SOLAR);
-                }
-            } else {
-                if ($value > 0) {
-                    $value *= $this->catchUpFactor();
-                }
-                $value *= ($value > 0 ? $prodLevel : 1) * ($config->resource_multiplier / 2500);
-            }
-            if ($id == fusion_plant && $resId == RESOURCE_ENERGY) {
-                $value -= (float) ($bonusProduction[RESOURCE_ENERGY] ?? 0);
-            }
-            $next[$resId] = (float) $value - (float) ($currentRow[$resId] ?? 0);
-        }
-
-        return $next;
-    }
-
-    /**
-     * Storage capacity change of the next level of a storage building, per resource.
-     *
-     * @return array<int, float>
-     */
-    private function storageDelta(int $id, int $level): array
-    {
-        $elements = $this->elements();
-        $element = $elements->get($id);
-        $energyTech = $this->state->USER[$elements->column(ENERGY_TECH)];
-        $temp = $this->state->PLANET['temp_max'];
-        $delta = [];
-        foreach ($elements->resourceIds(1) as $resId) {
-            $formula = $element->storageFormula($resId);
-            if ($formula === null) {
-                continue;
-            }
-            $current = FormulaEvaluator::evaluate($formula, [
-                'BuildLevel'  => $level,
-                'BuildTemp'   => $temp,
-                'BuildEnergy' => $energyTech,
-            ]);
-            $next = FormulaEvaluator::evaluate($formula, [
-                'BuildLevel'  => $level + 1,
-                'BuildTemp'   => $temp,
-                'BuildEnergy' => $energyTech,
-            ]);
-            $delta[$resId] = (float) round($next - $current);
-        }
-
-        return $delta;
+        return $out;
     }
 
     /**
@@ -474,9 +266,9 @@ class ResourcesController extends AbstractGameController
         $e = $this->elements();
 
         return [
-            'metalProcTech'     => $this->state->USER[$e->column(METAL_PROC_TECH)],
-            'crystalProcTech'   => $this->state->USER[$e->column(CRYSTAL_PROC_TECH)],
-            'deuteriumProcTech' => $this->state->USER[$e->column(DEUTERIUM_PROC_TECH)],
+            'metalProcTech'                     => $this->state->USER[$e->column(METAL_PROC_TECH)],
+            'crystalProcTech'                   => $this->state->USER[$e->column(CRYSTAL_PROC_TECH)],
+            'deuteriumProcTech'                 => $this->state->USER[$e->column(DEUTERIUM_PROC_TECH)],
         ];
     }
 
@@ -509,22 +301,22 @@ class ResourcesController extends AbstractGameController
      */
     private function positionBonus(mixed $positionBasedRessourceBonus, array $temp, array $basicIncome): array
     {
-        $metal_bonus_percent = 0;
-        $crystal_bonus_percent = 0;
+        $metal_bonus_percent     = 0;
+        $crystal_bonus_percent   = 0;
         $deuterium_bonus_percent = 0;
 
         $bonusProductionPositionBased = [];
 
         if ($positionBasedRessourceBonus) {
-            $metal_bonus_percent = $this->state->PLANET['metal_bonus_percent'] / 100;
-            $crystal_bonus_percent = $this->state->PLANET['crystal_bonus_percent'] / 100;
+            $metal_bonus_percent     = $this->state->PLANET['metal_bonus_percent'] / 100;
+            $crystal_bonus_percent   = $this->state->PLANET['crystal_bonus_percent'] / 100;
             $deuterium_bonus_percent = $this->state->PLANET['deuterium_bonus_percent'] / 100;
 
             $bonusProductionPositionBased = [
-                RESOURCE_METAL   => $temp[RESOURCE_METAL]['plus'] * $metal_bonus_percent,
+                RESOURCE_METAL => $temp[RESOURCE_METAL]['plus'] * $metal_bonus_percent,
                 RESOURCE_CRYSTAL => $temp[RESOURCE_CRYSTAL]['plus'] * $crystal_bonus_percent,
-                RESOURCE_DEUT    => $temp[RESOURCE_DEUT]['plus'] * $deuterium_bonus_percent,
-                RESOURCE_ENERGY  => $basicIncome[RESOURCE_ENERGY] * 0,
+                RESOURCE_DEUT => $temp[RESOURCE_DEUT]['plus'] * $deuterium_bonus_percent,
+                RESOURCE_ENERGY => $basicIncome[RESOURCE_ENERGY] * 0,
             ];
         }
 
@@ -593,14 +385,14 @@ class ResourcesController extends AbstractGameController
             }
 
             $productionList[$ProdID] = [
-                'production' => [
-                    RESOURCE_METAL   => 0,
+                'production'    => [
+                    RESOURCE_METAL => 0,
                     RESOURCE_CRYSTAL => 0,
-                    RESOURCE_DEUT    => 0,
-                    RESOURCE_ENERGY  => 0,
+                    RESOURCE_DEUT => 0,
+                    RESOURCE_ENERGY => 0,
                 ],
-                'elementLevel' => $this->state->PLANET[$e->column($ProdID)],
-                'prodLevel'    => $this->state->PLANET[$e->column($ProdID) . '_porcent'],
+                'elementLevel'  => $this->state->PLANET[$e->column($ProdID)],
+                'prodLevel'     => $this->state->PLANET[$e->column($ProdID) . '_porcent'],
             ];
 
             $this->addBuildingProduction($productionList, $temp, $ProdID, $ressIDs, $prodLevel, $config);
@@ -753,31 +545,31 @@ class ResourcesController extends AbstractGameController
         $e = $this->elements();
         if ($positionBasedRessourceBonus) {
             $bonusProduction = [
-                RESOURCE_METAL   => ($temp[RESOURCE_METAL]['plus'] + $bonusProductionPositionBased[RESOURCE_METAL]) * (0.02 * $this->state->USER[$e->column(METAL_PROC_TECH)]),
+                RESOURCE_METAL => ($temp[RESOURCE_METAL]['plus'] + $bonusProductionPositionBased[RESOURCE_METAL]) * (0.02 * $this->state->USER[$e->column(METAL_PROC_TECH)]),
                 RESOURCE_CRYSTAL => ($temp[RESOURCE_CRYSTAL]['plus'] + $bonusProductionPositionBased[RESOURCE_CRYSTAL]) * (0.02 * $this->state->USER[$e->column(CRYSTAL_PROC_TECH)]),
-                RESOURCE_DEUT    => ($temp[RESOURCE_DEUT]['plus'] + $bonusProductionPositionBased[RESOURCE_DEUT]) * (0.02 * $this->state->USER[$e->column(DEUTERIUM_PROC_TECH)]),
-                RESOURCE_ENERGY  => $temp[RESOURCE_ENERGY]['bonus'],
+                RESOURCE_DEUT => ($temp[RESOURCE_DEUT]['plus'] + $bonusProductionPositionBased[RESOURCE_DEUT]) * (0.02 * $this->state->USER[$e->column(DEUTERIUM_PROC_TECH)]),
+                RESOURCE_ENERGY => $temp[RESOURCE_ENERGY]['bonus'],
             ];
 
             $totalProduction = [
-                RESOURCE_METAL   => $temp[RESOURCE_METAL]['plus'] + $bonusProduction[RESOURCE_METAL] + $bonusProductionPositionBased[RESOURCE_METAL] + $basicProduction[RESOURCE_METAL],
+                RESOURCE_METAL => $temp[RESOURCE_METAL]['plus'] + $bonusProduction[RESOURCE_METAL] + $bonusProductionPositionBased[RESOURCE_METAL] + $basicProduction[RESOURCE_METAL],
                 RESOURCE_CRYSTAL => $temp[RESOURCE_CRYSTAL]['plus'] + $bonusProduction[RESOURCE_CRYSTAL] + $bonusProductionPositionBased[RESOURCE_CRYSTAL] + $basicProduction[RESOURCE_CRYSTAL],
-                RESOURCE_DEUT    => $temp[RESOURCE_DEUT]['plus'] + $bonusProduction[RESOURCE_DEUT] + $bonusProductionPositionBased[RESOURCE_DEUT] + $basicProduction[RESOURCE_DEUT] + $fusion_planet_deut,
-                RESOURCE_ENERGY  => $this->state->PLANET[$e->column(RESOURCE_ENERGY)] + $this->state->PLANET[$e->column(RESOURCE_ENERGY) . '_used'],
+                RESOURCE_DEUT => $temp[RESOURCE_DEUT]['plus'] + $bonusProduction[RESOURCE_DEUT] + $bonusProductionPositionBased[RESOURCE_DEUT] + $basicProduction[RESOURCE_DEUT] + $fusion_planet_deut,
+                RESOURCE_ENERGY => $this->state->PLANET[$e->column(RESOURCE_ENERGY)] + $this->state->PLANET[$e->column(RESOURCE_ENERGY) . '_used'],
             ];
         } else {
             $bonusProduction = [
-                RESOURCE_METAL   => $temp[RESOURCE_METAL]['plus'] * (0.02 * $this->state->USER[$e->column(METAL_PROC_TECH)]),
+                RESOURCE_METAL => $temp[RESOURCE_METAL]['plus'] * (0.02 * $this->state->USER[$e->column(METAL_PROC_TECH)]),
                 RESOURCE_CRYSTAL => $temp[RESOURCE_CRYSTAL]['plus'] * (0.02 * $this->state->USER[$e->column(CRYSTAL_PROC_TECH)]),
-                RESOURCE_DEUT    => $temp[RESOURCE_DEUT]['plus'] * (0.02 * $this->state->USER[$e->column(DEUTERIUM_PROC_TECH)]),
-                RESOURCE_ENERGY  => $temp[RESOURCE_ENERGY]['bonus'],
+                RESOURCE_DEUT => $temp[RESOURCE_DEUT]['plus'] * (0.02 * $this->state->USER[$e->column(DEUTERIUM_PROC_TECH)]),
+                RESOURCE_ENERGY => $temp[RESOURCE_ENERGY]['bonus'],
             ];
 
             $totalProduction = [
-                RESOURCE_METAL   => $temp[RESOURCE_METAL]['plus'] + $bonusProduction[RESOURCE_METAL] + $basicProduction[RESOURCE_METAL],
+                RESOURCE_METAL => $temp[RESOURCE_METAL]['plus'] + $bonusProduction[RESOURCE_METAL] + $basicProduction[RESOURCE_METAL],
                 RESOURCE_CRYSTAL => $temp[RESOURCE_CRYSTAL]['plus'] + $bonusProduction[RESOURCE_CRYSTAL] + $basicProduction[RESOURCE_CRYSTAL],
-                RESOURCE_DEUT    => $temp[RESOURCE_DEUT]['plus'] + $bonusProduction[RESOURCE_DEUT] + $basicProduction[RESOURCE_DEUT] + $fusion_planet_deut,
-                RESOURCE_ENERGY  => $this->state->PLANET[$e->column(RESOURCE_ENERGY)] + $this->state->PLANET[$e->column(RESOURCE_ENERGY) . '_used'],
+                RESOURCE_DEUT => $temp[RESOURCE_DEUT]['plus'] + $bonusProduction[RESOURCE_DEUT] + $basicProduction[RESOURCE_DEUT] + $fusion_planet_deut,
+                RESOURCE_ENERGY => $this->state->PLANET[$e->column(RESOURCE_ENERGY)] + $this->state->PLANET[$e->column(RESOURCE_ENERGY) . '_used'],
             ];
         }
 
@@ -811,10 +603,10 @@ class ResourcesController extends AbstractGameController
             return null;
         }
         $pct = [
-            RESOURCE_METAL   => $bonus['production'][RelicCatalog::METAL] ?? 0.0,
+            RESOURCE_METAL => $bonus['production'][RelicCatalog::METAL] ?? 0.0,
             RESOURCE_CRYSTAL => $bonus['production'][RelicCatalog::CRYSTAL] ?? 0.0,
-            RESOURCE_DEUT    => $bonus['production'][RelicCatalog::DEUTERIUM] ?? 0.0,
-            RESOURCE_ENERGY  => $values[RelicCatalog::ENERGY] ?? 0.0,
+            RESOURCE_DEUT => $bonus['production'][RelicCatalog::DEUTERIUM] ?? 0.0,
+            RESOURCE_ENERGY => $values[RelicCatalog::ENERGY] ?? 0.0,
         ];
         $rows = [];
         foreach ([RESOURCE_METAL, RESOURCE_CRYSTAL, RESOURCE_DEUT] as $resourceId) {
@@ -846,10 +638,7 @@ class ResourcesController extends AbstractGameController
             $this->state->PLANET,
             $this->state->LNG,
             $this->state->runtime->timestamp,
-            is_array($notice) ? [
-                'text'  => (string) ($notice['text'] ?? ''),
-                'error' => !empty($notice['error']),
-            ] : null,
+            is_array($notice) ? ['text' => (string) ($notice['text'] ?? ''), 'error' => !empty($notice['error'])] : null,
         );
     }
 
@@ -871,12 +660,7 @@ class ResourcesController extends AbstractGameController
             return null;
         }
 
-        $result = [
-            'target'     => [],
-            'loss'       => [],
-            'efficiency' => [],
-            'satellites' => $shortage['satellites'],
-        ];
+        $result = ['target' => [], 'loss' => [], 'efficiency' => [], 'satellites' => $shortage['satellites']];
         foreach ([RESOURCE_METAL, RESOURCE_CRYSTAL, RESOURCE_DEUT] as $id) {
             $target = $totalProduction[$id] + $shortage['loss'][$id];
             $result['target'][$id] = $target;
@@ -906,5 +690,211 @@ class ResourcesController extends AbstractGameController
         $days = max(1, (int) ceil(($status['endsAt'] - $this->state->runtime->timestamp) / 86400));
 
         return $this->state->LNG->format('cu_line', round($status['percent']), $days);
+    }
+
+    /**
+     * Saves warehouse shares on the new-economy path. Invalid posts are ignored.
+     * Existing stock above a new cap is not deleted; that mineral simply stops producing.
+     */
+    private function saveWarehouseShares(object $db): void
+    {
+        if (!UniverseRuleset::for((int) $this->state->USER['universe'])->hasNewEconomy()) {
+            return;
+        }
+        if (!isset($this->state->requestPost['share']) || !is_array($this->state->requestPost['share'])) {
+            return;
+        }
+        $posted = $this->state->requestPost['share'];
+        $shares = [
+            RESOURCE_METAL => $posted[RESOURCE_METAL] ?? $posted['metal'] ?? null,
+            RESOURCE_CRYSTAL => $posted[RESOURCE_CRYSTAL] ?? $posted['crystal'] ?? null,
+            RESOURCE_DEUT => $posted[RESOURCE_DEUT] ?? $posted['deut'] ?? $posted['deuterium'] ?? null,
+            RESOURCE_SILICA => $posted[RESOURCE_SILICA] ?? $posted['silica'] ?? null,
+        ];
+        $valid = (new WarehousePolicy())->validateShares($shares);
+        if ($valid === null) {
+            return;
+        }
+        $fields = [
+            'store_share_metal' => $valid[RESOURCE_METAL],
+            'store_share_crystal' => $valid[RESOURCE_CRYSTAL],
+            'store_share_deuterium' => $valid[RESOURCE_DEUT],
+            'store_share_silica' => $valid[RESOURCE_SILICA],
+        ];
+        foreach ($fields as $col => $value) {
+            $this->state->PLANET[$col] = $value;
+        }
+        $db->updateRows('PLANETS', $fields, ['id' => $this->state->PLANET['id']], ['eco_hash' => "''"]);
+        $this->state->PLANET['eco_hash'] = '';
+        [$this->state->USER, $this->state->PLANET] = $this->ecoObj->CalcResource($this->state->USER, $this->state->PLANET, true, $this->state->runtime->timestamp + 1);
+        $goals = CommandGoalHooks::service($db, (int) $this->state->USER['universe']);
+        $goals?->onWarehouseShareSaved((int) $this->state->USER['id'], (int) $this->state->runtime->timestamp);
+    }
+
+    private function showNewEconomy(): Response
+    {
+        $universe = (int) $this->state->USER['universe'];
+        $rules = UniverseRuleset::for($universe);
+        $config = $this->configs->get($universe);
+        $calc = new NewEconomyProduction($rules);
+        $warehouse = new WarehousePolicy();
+        $input = $calc->fromPlanet(
+            $this->models()->user($this->state->USER),
+            $this->models()->planet($this->state->PLANET),
+            [
+                'production_speed' => NewEconomyProduction::productionSpeedFromConfig($config->resource_multiplier),
+                'energy_multiplier' => (float) $config->energy_multiplier,
+                'storage_multiplier' => (float) $config->storage_multiplier,
+                'open_day_start' => $warehouse->universeOpenDayStart(isset($config->start) ? (string) $config->start : null),
+                'cutover_day_start' => $warehouse->universeOpenDayStart(isset($config->cutover_start) ? (string) $config->cutover_start : null),
+                'now' => (int) $this->state->runtime->timestamp,
+                'miner' => false,
+            ],
+        );
+        $rebuilt = $calc->rebuild($input);
+        $fields = $calc->planetFieldsFromRebuild($rebuilt);
+        $names = NewEconomyUiText::resourceNames();
+        $fullIn = $calc->secondsUntilFull($input, $rebuilt);
+        $stopped = [];
+        $stocks = [
+            RESOURCE_METAL => (float) $this->state->PLANET['metal'],
+            RESOURCE_CRYSTAL => (float) $this->state->PLANET['crystal'],
+            RESOURCE_DEUT => (float) $this->state->PLANET['deuterium'],
+            RESOURCE_SILICA => (float) ($this->state->PLANET['silica'] ?? 0),
+        ];
+        foreach (NewEconomyProduction::MINERALS as $id) {
+            $stopped[$id] = $stocks[$id] >= $rebuilt['caps'][$id];
+        }
+        $totalProduction = [
+            RESOURCE_METAL => $fields['metal_perhour'],
+            RESOURCE_CRYSTAL => $fields['crystal_perhour'],
+            RESOURCE_DEUT => $fields['deuterium_perhour'],
+            RESOURCE_SILICA => $fields['silica_perhour'],
+            RESOURCE_ENERGY => $rebuilt['energy'] - $rebuilt['energy_used'],
+        ];
+        $storage = [];
+        foreach (NewEconomyProduction::MINERALS as $id) {
+            $storage[$id] = $this->viewHelpers()->shortlyNumber($rebuilt['caps'][$id]);
+        }
+        $productionList = $this->newEconomyProductionList($input, $rebuilt, $config);
+        $shortage = null;
+        if ($rebuilt['energy'] > 0 && $rebuilt['energy_used'] > $rebuilt['energy'] ) {
+            $shortage = $this->resourceProduction()->energyShortage(
+                $this->models()->user($this->state->USER),
+                $this->models()->planet($this->state->PLANET),
+                $config,
+            );
+        }
+
+        return $this->render('game/page.resources.new-economy.html.twig', [
+            'header' => '生产 — ' . $this->state->PLANET['name'],
+            'names' => $names,
+            'copy' => [
+                'stopped' => NewEconomyUiText::STOPPED_FULL,
+                'relief' => NewEconomyUiText::RELIEF_REMAINING,
+                'fullIn' => NewEconomyUiText::FULL_IN,
+                'shareTitle' => NewEconomyUiText::SHARE_TITLE,
+                'shareHint' => NewEconomyUiText::SHARE_HINT,
+                'radiation' => NewEconomyUiText::RADIATION,
+                'bunker' => NewEconomyUiText::BUNKER,
+                'warehouse' => NewEconomyUiText::WAREHOUSE,
+                'noProcTech' => NewEconomyUiText::NO_PROC_TECH,
+            ],
+            'prodSelector' => $this->newEconomyProdSelector($productionList),
+            'productionList' => $productionList,
+            'basicProduction' => [
+                RESOURCE_METAL => 0,
+                RESOURCE_CRYSTAL => 0,
+                RESOURCE_DEUT => 0,
+                RESOURCE_SILICA => 0,
+                RESOURCE_ENERGY => UniverseRuleset::PLANET_RADIATION_ENERGY * (float) $config->energy_multiplier,
+            ],
+            'totalProduction' => $totalProduction,
+            'dailyProduction' => $this->periodProduction($totalProduction, 24),
+            'weeklyProduction' => $this->periodProduction($totalProduction, 168),
+            'storage' => $storage,
+            'caps' => $rebuilt['caps'],
+            'totalCapacity' => $rebuilt['total_capacity'],
+            'fullIn' => $fullIn,
+            'stopped' => $stopped,
+            'shares' => $rebuilt['shares'],
+            'relief' => $rebuilt['relief'],
+            'energyRatio' => $rebuilt['energy_ratio'],
+            'energyShortage' => $shortage,
+            'planetBonus' => $rebuilt['planet_bonus'],
+            'silicaUnlocked' => $rebuilt['silica_unlocked'],
+            'collected' => (string) ($this->state->requestQuery['collected'] ?? '') === '1',
+            'goalsPath' => true,
+            'fusionOn' => $rebuilt['fusion_on'],
+            'fusionDeutUse' => $rebuilt['fusion_deut_use'],
+        ]);
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     * @param array<string, mixed> $rebuilt
+     * @return array<int, array<string, mixed>>
+     */
+    private function newEconomyProductionList(array $input, array $rebuilt, object $config): array
+    {
+        $speed = NewEconomyProduction::productionSpeedFromConfig($config->resource_multiplier);
+        $list = [];
+        $mines = [
+            metal_mine => RESOURCE_METAL,
+            crystal_mine => RESOURCE_CRYSTAL,
+            deuterium_sintetizer => RESOURCE_DEUT,
+            silica_mine => RESOURCE_SILICA,
+        ];
+        foreach ($mines as $elementId => $resId) {
+            $level = (int) $input['mine_level'][$resId];
+            if ($level < 1 && $elementId === silica_mine && !$rebuilt['silica_unlocked']) {
+                continue;
+            }
+            $row = [RESOURCE_METAL => 0, RESOURCE_CRYSTAL => 0, RESOURCE_DEUT => 0, RESOURCE_SILICA => 0, RESOURCE_ENERGY => 0];
+            $row[$resId] = $rebuilt['prod_1x'][$resId] * $speed * $rebuilt['energy_ratio'] * $rebuilt['planet_bonus'][$resId] * $rebuilt['miner_bonus'];
+            $row[RESOURCE_ENERGY] = -UniverseRuleset::for((int) $this->state->USER['universe'])->structureEnergy1x($elementId, $level) * ((int) ($input['rate'][$elementId] ?? 10)) / 10;
+            $list[$elementId] = [
+                'elementLevel' => $level,
+                'prodLevel' => (int) ($input['rate'][$elementId] ?? 10),
+                'production' => $row,
+            ];
+        }
+        $solarLevel = (int) $input['solar_level'];
+        $solarRow = [RESOURCE_METAL => 0, RESOURCE_CRYSTAL => 0, RESOURCE_DEUT => 0, RESOURCE_SILICA => 0, RESOURCE_ENERGY => UniverseRuleset::for((int) $this->state->USER['universe'])->solarEnergy1x($solarLevel) * ((int) ($input['rate'][solar_plant] ?? 10)) / 10];
+        $list[solar_plant] = ['elementLevel' => $solarLevel, 'prodLevel' => (int) ($input['rate'][solar_plant] ?? 10), 'production' => $solarRow];
+        $fusionLevel = (int) $input['fusion_level'];
+        if ($fusionLevel >= 1 || true) {
+            $fusionEnergy = $rebuilt['fusion_on'] ? UniverseRuleset::for((int) $this->state->USER['universe'])->fusionEnergy1x($fusionLevel) * ((int) ($input['rate'][fusion_plant] ?? 10)) / 10 : 0;
+            $fusionRow = [RESOURCE_METAL => 0, RESOURCE_CRYSTAL => 0, RESOURCE_DEUT => -$rebuilt['fusion_deut_use'], RESOURCE_SILICA => 0, RESOURCE_ENERGY => $fusionEnergy];
+            $list[fusion_plant] = ['elementLevel' => $fusionLevel, 'prodLevel' => (int) ($input['rate'][fusion_plant] ?? 10), 'production' => $fusionRow];
+        }
+        $bunkerLevel = (int) $input['bunker_level'];
+        if ($bunkerLevel >= 1) {
+            $bunkerRow = [RESOURCE_METAL => 0, RESOURCE_CRYSTAL => 0, RESOURCE_DEUT => 0, RESOURCE_SILICA => 0, RESOURCE_ENERGY => -UniverseRuleset::for((int) $this->state->USER['universe'])->structureEnergy1x(RESOURCE_BUNKER, $bunkerLevel)];
+            $list[RESOURCE_BUNKER] = ['elementLevel' => $bunkerLevel, 'prodLevel' => 10, 'production' => $bunkerRow];
+        }
+
+        return $list;
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $productionList
+     * @return array<int, array<int, string>>
+     */
+    private function newEconomyProdSelector(array $productionList): array
+    {
+        $selector = [];
+        foreach ($productionList as $id => $row) {
+            if ($id === RESOURCE_BUNKER) {
+                continue;
+            }
+            $options = [];
+            for ($i = 0; $i <= 10; $i++) {
+                $options[$i] = ($i * 10) . '%';
+            }
+            $selector[$id] = $options;
+        }
+
+        return $selector;
     }
 }

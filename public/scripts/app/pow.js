@@ -22,7 +22,7 @@ function solveChallenge(challenge) {
     const fallback = () => solve(challenge).then(resolve, reject);
     let worker;
     try {
-      worker = new Worker(new URL('./pow-worker.js', import.meta.url), { type: 'module' });
+      worker = new Worker(new URL('./pow-worker.js?v=http1', import.meta.url), { type: 'module' });
     } catch {
       fallback();
       return;

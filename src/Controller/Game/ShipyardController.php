@@ -1,5 +1,7 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
 /**
  *  2Moons
  *   by Jan-Otto Kröpke 2009-2016
@@ -20,6 +22,15 @@ use App\Routing\GameRoute;
 use Symfony\Component\HttpFoundation\Response;
 use App\Game\Core\HangarOrderPlanner;
 use App\Game\Core\StoredData;
+use App\Game\Core\UniverseRuleset;
+use App\Game\Assembly\AssemblyCatalog;
+use App\Game\Assembly\AssemblyUnlock;
+use App\Game\Assembly\BlueprintService;
+use App\Game\Assembly\DatabaseBlueprintStore;
+use App\Game\Assembly\DatabaseBuildQueueStore;
+use App\Game\Assembly\DatabaseUnitInventory;
+use App\Game\Assembly\HangarPage;
+use App\Game\Assembly\NewEconomyHangar;
 
 /** Shipyard and defence (/game/shipyard, /game/defense): build queue, ship/defence lists, orders and hangar filters. */
 class ShipyardController extends AbstractGameController
@@ -77,9 +88,8 @@ class ShipyardController extends AbstractGameController
      *
      * @param array<mixed> $fmenge
      * @param bool $upTo the counts are target totals (owned + queued + ordered), not amounts to add
-     * @param list<int> $upToIds element ids that individually use target-total ("up to") mode
      */
-    private function buildAuftr(array $fmenge, bool $upTo = false, array $upToIds = []): void
+    private function buildAuftr(array $fmenge, bool $upTo = false): void
     {
         $USER = $this->state->USER;
         // Working copy: resources already committed to earlier entries of this order are not available again
@@ -87,9 +97,9 @@ class ShipyardController extends AbstractGameController
         $maxBuildQueue = $this->configs->get()->max_elements_ships;
 
         $totalCostResources = [
-            RESOURCE_METAL   => 0,
+            RESOURCE_METAL => 0,
             RESOURCE_CRYSTAL => 0,
-            RESOURCE_DEUT    => 0,
+            RESOURCE_DEUT => 0,
         ];
         foreach ($fmenge as $Element => $Count) {
             // the key is request input ("407.0" would pass the loose list check but find no column): use the integer id only
@@ -103,8 +113,7 @@ class ShipyardController extends AbstractGameController
                 break;
             }
 
-            $elementUpTo = $upTo || in_array($Element, $upToIds, true);
-            $Count = $this->limitOrderCount($Element, $Count, $BuildArray, $availablePlanet, $elementUpTo);
+            $Count = $this->limitOrderCount($Element, $Count, $BuildArray, $availablePlanet, $upTo);
             if (empty($Count)) {
                 continue;
             }
@@ -225,6 +234,9 @@ class ShipyardController extends AbstractGameController
      */
     private function hangar(bool $withOrder): Response
     {
+        // Regular ships and defense never require assembly blueprints.
+        // Blueprint ships remain in the Assembly system and do not replace
+        // the classic shipyard/defense element tables.
         $USER = $this->state->USER;
         $LNG = $this->state->LNG;
         // without a shipyard the list stays visible (every element needs one, so all are locked), orders are refused
@@ -239,6 +251,9 @@ class ShipyardController extends AbstractGameController
 
         $Count = $this->hangarQueueLength();
 
+        if ($withOrder && $mode === 'fleet' && (int) ($this->state->requestPost['blueprint_id'] ?? 0) > 0) {
+            return $this->newEconomyHangar(true);
+        }
         if ($withOrder && $USER['urlaubs_modus'] == 0 && $NotBuilding == true) {
             $answer = $this->runHangarCommand($this->input()->bigNumberMap('fmenge'), $this->input()->string('action'), $mode, $Count);
             if ($answer !== null) {
@@ -260,18 +275,19 @@ class ShipyardController extends AbstractGameController
         $this->addHangarScripts($mode === 'fleet' && $filterContext['hangarFiltersEnabled']);
 
         return $this->render('game/page.shipyard.default.html.twig', [
-            'umode'         => $USER['urlaubs_modus'],
-            'elementList'   => $elementList,
-            'NotBuilding'   => $NotBuilding,
-            'hasShipyard'   => $hasShipyard,
-            'BuildList'     => $buildList,
+            'umode'       => $USER['urlaubs_modus'],
+            'elementList' => $elementList,
+            'NotBuilding' => $NotBuilding,
+            'hasShipyard' => $hasShipyard,
+            'BuildList' => $buildList,
             'queueTimeLeft' => $buildList['queue_time'] ?? 0,
-            'maxlength'     => strlen($this->configs->get()->max_fleet_per_build),
-            'mode'          => $mode,
-            'SolarEnergy'   => $SolarEnergy,
-            'civil'         => $civil,
-            'military'      => $military,
-            'recycler'      => $recycler,
+            'maxlength' => strlen($this->configs->get()->max_fleet_per_build),
+            'mode' => $mode,
+            'SolarEnergy' => $SolarEnergy,
+            'civil' => $civil,
+            'military' => $military,
+            'recycler' => $recycler,
+            'blueprints' => $mode === 'fleet' ? (new BlueprintService(new DatabaseBlueprintStore($this->db)))->listForUser((int) $USER['universe'], (int) $USER['id'], AssemblyCatalog::KIND_SHIP, true) : [],
             ...$filterContext,
         ]);
     }
@@ -319,13 +335,13 @@ class ShipyardController extends AbstractGameController
 
         return [
             'hangarFiltersEnabled' => !empty($USER['hangar_filters_enabled']),
-            'hangarGroupCivil'     => $this->hangarFilters()->hasGroup($hangarFilters, 'civil'),
-            'hangarGroupMilitary'  => $this->hangarFilters()->hasGroup($hangarFilters, 'military'),
-            'hangarGroupRecycler'  => $this->hangarFilters()->hasGroup($hangarFilters, 'recycler'),
-            'hangarGroupAll'       => $this->hangarFilters()->hasGroup($hangarFilters, 'all'),
-            'hangarShipIds'        => $hangarShipIds,
-            'hangarShipOptions'    => $hangarShipOptions,
-            'hangarShipOrder'      => array_map('intval', array_values($this->elements()->ids('fleet'))),
+            'hangarGroupCivil' => $this->hangarFilters()->hasGroup($hangarFilters, 'civil'),
+            'hangarGroupMilitary' => $this->hangarFilters()->hasGroup($hangarFilters, 'military'),
+            'hangarGroupRecycler' => $this->hangarFilters()->hasGroup($hangarFilters, 'recycler'),
+            'hangarGroupAll' => $this->hangarFilters()->hasGroup($hangarFilters, 'all'),
+            'hangarShipIds' => $hangarShipIds,
+            'hangarShipOptions' => $hangarShipOptions,
+            'hangarShipOrder' => array_map('intval', array_values($this->elements()->ids('fleet'))),
         ];
     }
 
@@ -418,11 +434,7 @@ class ShipyardController extends AbstractGameController
 
                 return $this->redirectToHangar($mode);
             }
-            $this->buildAuftr(
-                $buildTodo,
-                $this->input()->string('orderMode') === 'upto',
-                $this->input()->intList('orderModeUpto'),
-            );
+            $this->buildAuftr($buildTodo, $this->input()->string('orderMode') === 'upto');
             $db->commit();
 
             return $this->redirectToHangar($mode);
@@ -434,7 +446,6 @@ class ShipyardController extends AbstractGameController
             $this->state->PLANET = $db->selectSingle("SELECT * FROM %%PLANETS%% WHERE id = :planetId FOR UPDATE;", [':planetId' => $this->state->PLANET['id']]);
             $this->cancelAuftr();
             $db->commit();
-            $this->lyra()->react('cancelled');
 
             return $this->redirectToHangar($mode);
         }
@@ -477,9 +488,9 @@ class ShipyardController extends AbstractGameController
             }
 
             $buildList = [
-                'Queue'                => $Shipyard,
-                'b_hangar_id_plus'     => $this->state->PLANET['b_hangar'],
-                'queue_time'           => max($QueueTime - $this->state->PLANET['b_hangar'], 0),
+                'Queue' => $Shipyard,
+                'b_hangar_id_plus' => $this->state->PLANET['b_hangar'],
+                'queue_time' => max($QueueTime - $this->state->PLANET['b_hangar'], 0),
                 'pretty_time_b_hangar' => $this->viewHelpers()->prettyTime(max($QueueTime - $this->state->PLANET['b_hangar'], 0)),
             ];
         }
@@ -594,19 +605,19 @@ class ShipyardController extends AbstractGameController
             || $AlreadyBuild;
 
         return [
-            'id'            => $Element,
-            'available'     => $this->state->PLANET[$this->elements()->column($Element)],
+            'id' => $Element,
+            'available' => $this->state->PLANET[$this->elements()->column($Element)],
             'costResources' => $costResources,
-            'costOverflow'  => $costOverflow,
-            'elementTime'   => $elementTime,
-            'timetobuild'   => $timetobuild,
-            'buyable'       => $buyable,
-            'maxBuildable'  => floatToString($maxBuildable),
-            'queued'        => $queuedCounts[$Element] ?? 0,
-            'AlreadyBuild'  => $AlreadyBuild,
-            'requirements'  => $requirementsList,
-            'fade'          => $fade,
-            'type'          => $type,
+            'costOverflow' => $costOverflow,
+            'elementTime' => $elementTime,
+            'timetobuild' => $timetobuild,
+            'buyable' => $buyable,
+            'maxBuildable' => floatToString($maxBuildable),
+            'queued' => $queuedCounts[$Element] ?? 0,
+            'AlreadyBuild' => $AlreadyBuild,
+            'requirements' => $requirementsList,
+            'fade' => $fade,
+            'type' => $type,
         ];
     }
 
@@ -627,14 +638,14 @@ class ShipyardController extends AbstractGameController
             'UPDATE %%USERS_SETTINGS%% SET hangar_filters = :filters WHERE user_id = :userID;',
             [
                 ':filters' => $encoded,
-                ':userID'  => $this->state->USER['id'],
+                ':userID' => $this->state->USER['id'],
             ],
         );
 
         $this->state->USER['hangar_filters'] = $encoded;
 
         return $this->jsonResponse([
-            'ok'      => true,
+            'ok' => true,
             'filters' => $filters,
         ]);
     }
@@ -647,5 +658,70 @@ class ShipyardController extends AbstractGameController
         if ($withFilter) {
             $this->addScript('hangarFilter.js');
         }
+    }
+
+    /**
+     * New-economy hangar: orders come from active blueprints, not classic element tables.
+     */
+    private function newEconomyHangar(bool $withOrder): Response
+    {
+        $universe = (int) $this->state->USER['universe'];
+        $userId = (int) $this->state->USER['id'];
+        $kind = $this->input()->string('kind') === 'defense' ? AssemblyCatalog::KIND_TURRET : AssemblyCatalog::KIND_SHIP;
+        $orders = NewEconomyHangar::orders($this->db, $universe);
+        $assembly = NewEconomyHangar::assembly($this->db, $universe);
+        if ($orders === null || $assembly === null) {
+            return $this->redirectToRoute('game_overview_show');
+        }
+        $unlock = new AssemblyUnlock();
+        $context = $unlock->contextFromUserPlanet($this->state->USER, $this->state->PLANET);
+        $flash = '';
+        if ($withOrder && (int) ($this->state->USER['urlaubs_modus'] ?? 0) === 0) {
+            $action = (string) ($this->state->requestPost['action'] ?? 'order');
+            if ($action === 'dismantle') {
+                $result = $orders->dismantle(
+                    $this->state->PLANET,
+                    $universe,
+                    $userId,
+                    (string) ($this->state->requestPost['unit_kind'] ?? $kind),
+                    (int) ($this->state->requestPost['unit_id'] ?? 0),
+                );
+            } else {
+                $this->state->PLANET['_techs'] = $context['techs'];
+                $speed = (float) ($this->configs->get($universe)->shipyard_speed ?? 10);
+                $result = $orders->placeOrder(
+                    $this->state->PLANET,
+                    $universe,
+                    $userId,
+                    (int) ($this->state->requestPost['blueprint_id'] ?? 0),
+                    (int) ($this->state->requestPost['quantity'] ?? 0),
+                    $speed,
+                    (int) $this->state->runtime->timestamp,
+                    $kind,
+                );
+            }
+            $flash = !empty($result['ok']) ? 'ok' : ('error:' . ($result['reason'] ?? 'failed'));
+            if (isset($result['planet']) && is_array($result['planet'])) {
+                $this->state->PLANET = $result['planet'];
+            }
+        }
+        $page = new HangarPage($assembly, new DatabaseBuildQueueStore($this->db), new DatabaseUnitInventory($this->db));
+        $view = $page->view($universe, $userId, $this->state->PLANET, $context, $kind);
+
+        return $this->render('game/page.shipyard.new-economy.html.twig', [
+            'view' => $view,
+            'kind' => $kind,
+            'flash' => $flash,
+            'copy' => [
+                'title' => $kind === AssemblyCatalog::KIND_TURRET ? '防御' : '船坞',
+            ],
+        ]);
+    }
+
+    #[GameRoute('game', 'game/{kind}/dismantle', 'shipyard', 'dismantle', ['POST'], ['kind' => 'shipyard|defense'])]
+    public function dismantle(): Response
+    {
+        $this->state->requestPost['action'] = 'dismantle';
+        return $this->hangar(true);
     }
 }

@@ -82,15 +82,6 @@ const handleDoIt = (data) => {
   NotifyBox(element.innerHTML, { kind: data.code === 600 ? 'success' : 'error', top: true, ms: 3500 });
 };
 
-/** Formats a duration in seconds as `h:mm:ss` (e.g. `0:03:05`). */
-const formatDuration = (seconds) => {
-  const total = Math.max(0, Math.floor(Number(seconds) || 0));
-  const hours = Math.floor(total / 3600);
-  const minutes = String(Math.floor((total % 3600) / 60)).padStart(2, '0');
-  const secs = String(total % 60).padStart(2, '0');
-  return `${hours}:${minutes}:${secs}`;
-};
-
 /** Fills the interplanetary missile form with the target (galaxy, system, position, planet/moon type) and flight time (seconds), shows it and focuses the amount field. Returns false (cancels the link). */
 const showMissileForm = (galaxy, system, planetPos, duration, type) => {
   const form = document.getElementById('missileForm')?.closest('form');
@@ -100,10 +91,8 @@ const showMissileForm = (galaxy, system, planetPos, duration, type) => {
   form.querySelector('input[name="planet"]').value = planetPos;
   form.querySelector('input[name="type"]').value = type;
   form.querySelector('input[name="duration"]').value = duration;
-  const coords = document.getElementById('irakCoords');
-  if (coords) coords.textContent = `[${galaxy}:${system}:${planetPos}]`;
   const flyTime = document.getElementById('irakFlyTime');
-  if (flyTime) flyTime.textContent = formatDuration(duration);
+  if (flyTime) flyTime.textContent = duration;
   const table = document.getElementById('missileForm');
   if (table) {
     table.hidden = false;
@@ -111,24 +100,6 @@ const showMissileForm = (galaxy, system, planetPos, duration, type) => {
   }
   form.querySelector('input[name="SendMI"]')?.focus();
   return false;
-};
-
-/** Asks for confirmation (target coordinates, missile count and flight time) before submitting the irreversible missile launch. */
-const onMissileSubmit = async (event) => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const table = document.getElementById('missileForm');
-  const galaxy = form.querySelector('input[name="galaxy"]')?.value ?? '';
-  const system = form.querySelector('input[name="system"]')?.value ?? '';
-  const planet = form.querySelector('input[name="planet"]')?.value ?? '';
-  const count = parseInt(form.querySelector('input[name="SendMI"]')?.value ?? '0', 10) || 0;
-  const flyTime = formatDuration(form.querySelector('input[name="duration"]')?.value ?? 0);
-  const launchLabel = table?.dataset.launchLabel ?? '';
-  const flyTimeLabel = table?.dataset.flytimeLabel ?? '';
-  const message = `${launchLabel} [${galaxy}:${system}:${planet}] (${pretty_number(count)}, ${flyTimeLabel}: ${flyTime})?`.trim();
-  if (await Dialog.confirm(message, { danger: true })) {
-    form.submit();
-  }
 };
 
 /** Answer of the missile pre-check (`mission=10`): code 600 opens the form, anything else is shown as an alert. */
@@ -337,65 +308,8 @@ const resetStore = async () => {
   saveStore();
 };
 
-const fillMemoText = (key, ...values) => values.reduce((text, value) => text.replace('%s', String(value)), String(galaxyData.memo?.[key] ?? key));
-
-/** Lists what changed in this system between the previous saved snapshot and the current view. */
-const systemChanges = (previous, next) => {
-  const changes = [];
-  if (!previous) {
-    return null;
-  }
-  const positions = new Set([...Object.keys(previous), ...Object.keys(next)].filter((key) => key !== 'timepoint'));
-  for (const position of [...positions].sort((a, b) => Number(a) - Number(b))) {
-    const before = previous[position] ?? null;
-    const after = next[position] ?? null;
-    const coord = `[${galakey}:${position}]`;
-    if (!before && after) {
-      changes.push(fillMemoText('new', coord, `${after.planetname} (${after.name})`));
-      continue;
-    }
-    if (before && !after) {
-      changes.push(fillMemoText('gone', coord));
-      continue;
-    }
-    if (!before || !after) {
-      continue;
-    }
-    if (before.hasmoon !== after.hasmoon) {
-      changes.push(fillMemoText('moon', coord));
-    }
-    if (before.playerid !== after.playerid || before.planetname !== after.planetname) {
-      changes.push(fillMemoText('owner', coord, `${after.planetname} (${after.name})`));
-    }
-    if (before.allianceid !== after.allianceid) {
-      changes.push(fillMemoText('alliance', coord, after.alliancename));
-    }
-    if (before.special !== after.special) {
-      changes.push(fillMemoText('status', coord, after.special || '-'));
-    }
-  }
-  return changes;
-};
-
-/** Shows the local change memo after a sync (hidden on the very first save of a system). */
-const renderMemo = (changes) => {
-  const box = document.getElementById('galaxy-memo');
-  const list = document.getElementById('galaxy-memo-list');
-  if (!box || !list || changes === null) {
-    return;
-  }
-  list.replaceChildren(...(changes.length ? changes : [fillMemoText('none')]).map((text) => {
-    const item = document.createElement('li');
-    item.textContent = text;
-    return item;
-  }));
-  box.hidden = false;
-};
-
 /** Stores the currently viewed system, with its players and alliances, in the local galaxy data. */
 const syncSystem = () => {
-  const previous = universe[galakey];
-  renderMemo(systemChanges(previous, systemdata));
   universe[galakey] = systemdata;
   for (const position in systemdata) {
     const planet = systemdata[position];
@@ -529,7 +443,6 @@ const bindView = () => {
   document.getElementById('gala_exportjson').addEventListener('click', exportJson);
   document.getElementById('gala_exportcsv').addEventListener('click', exportCsv);
   document.getElementById('gala_reset').addEventListener('click', resetStore);
-  document.getElementById('missileForm')?.closest('form')?.addEventListener('submit', onMissileSubmit);
 
   // adds the known planet locations to the tooltip of every player name on the page
   for (const username of qsa('.galaxy-username')) {

@@ -1,5 +1,9 @@
 <?php
 
+declare(strict_types=1);
+
+// Work copy: new-economy branch. Buildings menu split: resources vs facilities groups.
+
 /**
  *  2Moons
  *   by Jan-Otto Kröpke 2009-2016
@@ -50,19 +54,19 @@ class BuildingsController extends AbstractGameController
     private function cancelBuildingFromQueue(): bool
     {
         $USER = $this->state->USER;
-        $CurrentQueue = !empty($this->state->PLANET['b_building_id']) ? StoredData::decode($this->state->PLANET['b_building_id']) : [];
+        $CurrentQueue  = !empty($this->state->PLANET['b_building_id']) ? StoredData::decode($this->state->PLANET['b_building_id']) : [];
         if (empty($CurrentQueue)) {
-            $this->state->PLANET['b_building_id'] = '';
-            $this->state->PLANET['b_building'] = 0;
+            $this->state->PLANET['b_building_id']    = '';
+            $this->state->PLANET['b_building']       = 0;
             return false;
         }
 
         if (isset($CurrentQueue[0][self::QUEUE_COST])) {
             $costResources = $CurrentQueue[0][self::QUEUE_COST];
         } else {
-            $Element = $CurrentQueue[0][self::QUEUE_ELEMENT_ID];
-            $BuildLevel = $CurrentQueue[0][self::QUEUE_LEVEL];
-            $BuildMode = $CurrentQueue[0][self::QUEUE_MODE];
+            $Element                = $CurrentQueue[0][self::QUEUE_ELEMENT_ID];
+            $BuildLevel             = $CurrentQueue[0][self::QUEUE_LEVEL];
+            $BuildMode              = $CurrentQueue[0][self::QUEUE_MODE];
 
             $costResources = $this->buildFunctions()->getElementPrice(
                 $USER,
@@ -77,11 +81,11 @@ class BuildingsController extends AbstractGameController
 
         array_shift($CurrentQueue);
         if (count($CurrentQueue) == 0) {
-            $this->state->PLANET['b_building'] = 0;
-            $this->state->PLANET['b_building_id'] = '';
+            $this->state->PLANET['b_building']       = 0;
+            $this->state->PLANET['b_building_id']    = '';
         } else {
-            $this->state->PLANET['b_building'] = 0;
-            $this->state->PLANET['b_building_id'] = '';
+            $this->state->PLANET['b_building']       = 0;
+            $this->state->PLANET['b_building_id']    = '';
             foreach ($CurrentQueue as $ListIDArray) {
                 $this->addBuildingToQueue($ListIDArray[self::QUEUE_ELEMENT_ID], 'build' == $ListIDArray[self::QUEUE_MODE]);
             }
@@ -99,8 +103,8 @@ class BuildingsController extends AbstractGameController
             return false;
         }
 
-        $CurrentQueue = StoredData::decode($this->state->PLANET['b_building_id']);
-        $ActualCount = count($CurrentQueue);
+        $CurrentQueue  = StoredData::decode($this->state->PLANET['b_building_id']);
+        $ActualCount   = count($CurrentQueue);
         if ($ActualCount <= 1) {
             // Stale request: never cancel the running building by accident
             return false;
@@ -133,41 +137,6 @@ class BuildingsController extends AbstractGameController
     }
 
     /**
-     * Moves a waiting build queue entry at 1-based position $QueueID up (-1) or down (+1) by swapping it with its
-     * neighbor. Never touches slot 0 (actively building), skips the swap when both entries are the same building
-     * element so levels stay ascending, and recalculates end timestamps for all waiting entries.
-     */
-    private function moveBuildingInQueue(int $QueueID, int $direction): bool
-    {
-        if (empty($this->state->PLANET['b_building_id'])) {
-            return false;
-        }
-
-        $queue = StoredData::decode($this->state->PLANET['b_building_id']);
-        $index = $QueueID - 1;
-        $target = $index + $direction;
-        if (!is_array($queue) || $index < 1 || $target < 1 || !isset($queue[$index], $queue[$target])) {
-            return false;
-        }
-
-        if ((int) $queue[$index][self::QUEUE_ELEMENT_ID] === (int) $queue[$target][self::QUEUE_ELEMENT_ID]) {
-            return false;
-        }
-
-        [$queue[$index], $queue[$target]] = [$queue[$target], $queue[$index]];
-
-        $endTime = $queue[0][self::QUEUE_BUILD_END_TIME];
-        for ($i = 1, $max = count($queue); $i < $max; $i++) {
-            $endTime += $queue[$i][self::QUEUE_ELEMENT_TIME];
-            $queue[$i][self::QUEUE_BUILD_END_TIME] = $endTime;
-        }
-
-        $this->state->PLANET['b_building_id'] = StoredData::encode($queue);
-
-        return true;
-    }
-
-    /**
      * Adds an upgrade ($AddMode) or a demolition (false) of building $Element to the planet's build queue after checking: allowed on this
      * planet type, module enabled, requirements met, not blocked by running research (research lab) or shipyard work (shipyard, nanite factory), and
      * that no missiles are stored or queued when demolishing the silo. Deducts resources and starts the entry when the queue was empty.
@@ -178,7 +147,7 @@ class BuildingsController extends AbstractGameController
             return;
         }
 
-        $CurrentQueue = !empty($this->state->PLANET['b_building_id']) ? StoredData::decode($this->state->PLANET['b_building_id']) : [];
+        $CurrentQueue       = !empty($this->state->PLANET['b_building_id']) ? StoredData::decode($this->state->PLANET['b_building_id']) : [];
         if (!is_array($CurrentQueue)) {
             $CurrentQueue = [];
         }
@@ -202,8 +171,8 @@ class BuildingsController extends AbstractGameController
             ;
         }
 
-        $BuildMode = $AddMode ? 'build' : 'destroy';
-        $BuildLevel = $this->state->PLANET[$this->elements()->column($Element)] + (int) $AddMode;
+        $BuildMode          = $AddMode ? 'build' : 'destroy';
+        $BuildLevel         = $this->state->PLANET[$this->elements()->column($Element)] + (int) $AddMode;
 
         if ($ActualCount == 0) {
             $this->startBuilding($Element, $AddMode, $BuildLevel, $BuildMode);
@@ -222,7 +191,7 @@ class BuildingsController extends AbstractGameController
         $USER = $this->state->USER;
 
         $allowed = !(
-            !in_array($Element, $this->elements()->allowedOn($this->state->PLANET['planet_type']))
+            !in_array($Element, $this->elements()->allowedOn((int) $this->state->PLANET['planet_type']))
             || !$this->buildFunctions()->isEnabled($Element)
             || !$this->buildFunctions()->isTechnologieAccessible($USER, $this->state->PLANET, $Element)
             || (!$AddMode && (($Element == SILO && ($this->state->PLANET[$this->elements()->column(INTERCEPTOR_MISSILE)] + $this->state->PLANET[$this->elements()->column(INTERPLANETARY_MISSILE)] + $this->queuedMissiles()) > 0) || $Element == TERRAFORMER || $Element == MOONBASE))
@@ -251,25 +220,9 @@ class BuildingsController extends AbstractGameController
      */
     private function repairDockBusy(): bool
     {
-        $wreckfield = $this->currentPlanetWreckfield();
+        $wreckfield = $this->db->selectSingle('SELECT `repair_order` FROM %%PLANET_WRECKFIELD%% WHERE planetID = :planetID;', [':planetID' => $this->state->PLANET['id']]);
 
         return !empty($wreckfield['repair_order']);
-    }
-
-    /**
-     * Wreckfield row of the current planet, cached in game state for the request.
-     *
-     * @return array<string, mixed>|false
-     */
-    private function currentPlanetWreckfield(): array|false
-    {
-        $planetId = (int) $this->state->PLANET['id'];
-        if (!array_key_exists($planetId, $this->state->wreckfields)) {
-            $row = $this->db->selectSingle('SELECT * FROM %%PLANET_WRECKFIELD%% WHERE planetID = :planetID;', [':planetID' => $planetId]);
-            $this->state->wreckfields[$planetId] = is_array($row) ? $row : false;
-        }
-
-        return $this->state->wreckfields[$planetId];
     }
 
     /**
@@ -302,7 +255,7 @@ class BuildingsController extends AbstractGameController
             return;
         }
 
-        $costResources = $this->buildFunctions()->getElementPrice($USER, $this->state->PLANET, $Element, !$AddMode, $BuildLevel);
+        $costResources      = $this->buildFunctions()->getElementPrice($USER, $this->state->PLANET, $Element, !$AddMode, $BuildLevel);
 
         if (!$this->buildFunctions()->isElementBuyable($USER, $this->state->PLANET, $Element, $costResources)) {
             $this->rejection = 'bd_remaining';
@@ -312,11 +265,11 @@ class BuildingsController extends AbstractGameController
 
         $this->ecoObj->removeResources($this->state->PLANET['id'], $costResources, $this->state->PLANET);
 
-        $elementTime = $this->buildFunctions()->getBuildingTime($USER, $this->state->PLANET, $Element, $costResources, !$AddMode);
-        $BuildEndTime = $this->state->runtime->timestamp + $elementTime;
+        $elementTime                = $this->buildFunctions()->getBuildingTime($USER, $this->state->PLANET, $Element, $costResources, !$AddMode);
+        $BuildEndTime               = $this->state->runtime->timestamp + $elementTime;
 
-        $this->state->PLANET['b_building_id'] = StoredData::encode([[$Element, $BuildLevel, $elementTime, $BuildEndTime, $BuildMode, $costResources]]);
-        $this->state->PLANET['b_building'] = $BuildEndTime;
+        $this->state->PLANET['b_building_id']    = StoredData::encode([[$Element, $BuildLevel, $elementTime, $BuildEndTime, $BuildMode, $costResources]]);
+        $this->state->PLANET['b_building']       = $BuildEndTime;
     }
 
     /**
@@ -344,7 +297,7 @@ class BuildingsController extends AbstractGameController
             }
         }
 
-        $BuildLevel += $addLevel;
+        $BuildLevel                 += $addLevel;
 
         if (!$AddMode && $BuildLevel == 0) {
             return;
@@ -379,7 +332,7 @@ class BuildingsController extends AbstractGameController
             return ['queue' => $scriptData, 'quickinfo' => $quickinfo];
         }
 
-        $buildQueue = StoredData::decode($PLANET['b_building_id']);
+        $buildQueue     = StoredData::decode($PLANET['b_building_id']);
 
         foreach ($buildQueue as $BuildArray) {
             if ($BuildArray[self::QUEUE_BUILD_END_TIME] < $this->state->runtime->timestamp && !$USER['urlaubs_modus']) {
@@ -387,16 +340,16 @@ class BuildingsController extends AbstractGameController
             }
 
             // the level the building has once this entry is done (a demolition stores the level it takes down)
-            $quickinfo[$BuildArray[self::QUEUE_ELEMENT_ID]] = $BuildArray[self::QUEUE_LEVEL] - ($BuildArray[self::QUEUE_MODE] == 'destroy' ? 1 : 0);
+            $quickinfo[$BuildArray[self::QUEUE_ELEMENT_ID]]  = $BuildArray[self::QUEUE_LEVEL] - ($BuildArray[self::QUEUE_MODE] == 'destroy' ? 1 : 0);
 
             $scriptData[] = [
-                'element'  => $BuildArray[self::QUEUE_ELEMENT_ID],
-                'level'    => $BuildArray[self::QUEUE_LEVEL],
-                'time'     => $BuildArray[self::QUEUE_ELEMENT_TIME],
-                'resttime' => $USER['urlaubs_modus'] ? ($BuildArray[self::QUEUE_BUILD_END_TIME] - $USER['urlaubs_start']) : ($BuildArray[self::QUEUE_BUILD_END_TIME] - $this->state->runtime->timestamp),
-                'destroy'  => ($BuildArray[self::QUEUE_MODE] == 'destroy'),
-                'endtime'  => $this->viewHelpers()->formatDate('U', $BuildArray[self::QUEUE_BUILD_END_TIME], $USER['timezone']),
-                'display'  => $this->viewHelpers()->formatDate($LNG['php_tdformat'], $BuildArray[self::QUEUE_BUILD_END_TIME], $USER['timezone']),
+                'element'   => $BuildArray[self::QUEUE_ELEMENT_ID],
+                'level'     => $BuildArray[self::QUEUE_LEVEL],
+                'time'      => $BuildArray[self::QUEUE_ELEMENT_TIME],
+                'resttime'  => $USER['urlaubs_modus'] ? ($BuildArray[self::QUEUE_BUILD_END_TIME] - $USER['urlaubs_start']) : ($BuildArray[self::QUEUE_BUILD_END_TIME] - $this->state->runtime->timestamp),
+                'destroy'   => ($BuildArray[self::QUEUE_MODE] == 'destroy'),
+                'endtime'   => $this->viewHelpers()->formatDate('U', $BuildArray[self::QUEUE_BUILD_END_TIME], $USER['timezone']),
+                'display'   => $this->viewHelpers()->formatDate($LNG['php_tdformat'], $BuildArray[self::QUEUE_BUILD_END_TIME], $USER['timezone']),
             ];
         }
 
@@ -407,6 +360,20 @@ class BuildingsController extends AbstractGameController
      * Stores the element watched by the cargo calculator on the planet (request: watch = element id, 0 clears) and redirects back to the
      * page; null when the request has no `watch`.
      */
+
+    /** Menu split: resources (prod+storage+bunker) vs facilities (other, no silo card). */
+    private function buildingGroup(): string
+    {
+        $group = (string) $this->input()->string('group', '');
+        return $group === 'facilities' ? 'facilities' : 'resources';
+    }
+
+    /** @return array{group: string} */
+    private function buildingsRouteParams(): array
+    {
+        return ['group' => $this->buildingGroup()];
+    }
+
     private function watchRedirect(): ?Response
     {
         if ($this->input()->string('watch') === '') {
@@ -420,7 +387,7 @@ class BuildingsController extends AbstractGameController
             ],
         );
 
-        return $this->redirectToRoute('game_buildings_show');
+        return $this->redirectToRoute('game_buildings_show', $this->buildingsRouteParams());
     }
 
     /**
@@ -453,13 +420,13 @@ class BuildingsController extends AbstractGameController
         }
 
         $LNG = $this->state->LNG;
-        $catchupFactor = $this->protectionRules()->catchUpFactorFor($this->player());
+        $catchupFactor  = $this->protectionRules()->catchUpFactorFor($this->player());
 
-        $config = $this->configs->get();
+        $config             = $this->configs->get();
 
-        $queueData = $this->getQueueData();
-        $Queue = $queueData['queue'];
-        $QueueCount = count($Queue);
+        $queueData          = $this->getQueueData();
+        $Queue              = $queueData['queue'];
+        $QueueCount         = count($Queue);
 
         $CanBuildElement = isVacationMode($this->state->USER)
             || $config->max_elements_build == 0
@@ -472,40 +439,47 @@ class BuildingsController extends AbstractGameController
 
         $BuildInfoList = $this->buildingList($userModel, $planetModel, $queueData, $QueueCount, $catchupFactor, $config);
 
-        $wreckfield = $this->currentPlanetWreckfield();
+        $sql = "SELECT `repair_order` FROM %%PLANET_WRECKFIELD%% WHERE planetID = :planetID;";
+        $wreckfield = $this->db->selectSingle($sql, [':planetID' => $this->state->PLANET['id']]);
 
         if ($QueueCount != 0) {
             $this->addScript('buildlist.js');
         }
 
+        $buildingGroup = $this->buildingGroup();
+
         return $this->render('game/page.buildings.default.html.twig', [
-            'umode'           => $this->state->USER['urlaubs_modus'],
-            'BuildInfoList'   => $BuildInfoList,
-            'CanBuildElement' => $CanBuildElement,
-            'RoomIsOk'        => $RoomIsOk,
-            'Queue'           => $Queue,
+            'umode'             => $this->state->USER['urlaubs_modus'],
+            'BuildInfoList'     => $BuildInfoList,
+            'CanBuildElement'   => $CanBuildElement,
+            'RoomIsOk'          => $RoomIsOk,
+            'Queue'             => $Queue,
             // fixed slot count of the queue list (free slots shown), at least the current length
-            'queueSlots'           => max((int) $config->max_elements_build, count($Queue)),
-            'isBusy'               => $this->busyFlags($wreckfield),
-            'userLang'             => $this->state->USER['lang'],
-            'isCatchUp'            => $config->catch_up,
-            'catchUp'              => $LNG->format('sys_catchup', round((1 - $catchupFactor) * 100, 2)),
-            'watch'                => $this->state->PLANET['watch_id'],
-            'watchTarget'          => $this->watchTarget(),
+            'queueSlots'        => max((int) $config->max_elements_build, count($Queue)),
+            'isBusy'            => $this->busyFlags($wreckfield),
+            'userLang'          => $this->state->USER['lang'],
+            'isCatchUp'         => $config->catch_up,
+            'catchUp'           => $LNG->format('sys_catchup', round((1 - $catchupFactor) * 100, 2)),
+            'watch'             => $this->state->PLANET['watch_id'],
+            'watchTarget' => $this->watchTarget(),
             'planet_field_current' => $this->state->PLANET['field_current'],
             'planet_field_max'     => $this->planetQueries()->maxFieldsFor($planetModel),
+            'buildingGroup'     => $buildingGroup,
+            'pageTitle'         => $buildingGroup === 'facilities'
+                ? ($LNG['lm_buildings'] ?? '基建')
+                : ($LNG['lm_resources'] ?? '资源'),
         ]);
     }
 
     /**
-     * Executes a queue command (cancel, remove, move_up, move_down, insert, destroy with the `building` / `listid`
-     * request values) in a transaction on the locked planet row, saves the queue unless the command is unknown, and
-     * redirects back to the page.
+     * Executes a queue command (cancel, remove, insert, destroy with the `building` / `listid` request values) in a
+     * transaction on the locked planet row, saves the queue unless the command is unknown, and redirects back to
+     * the page.
      */
     private function runQueueCommand(string $TheCommand): Response
     {
-        $Element = $this->input()->int('building');
-        $ListID = $this->input()->int('listid');
+        $Element        = $this->input()->int('building');
+        $ListID         = $this->input()->int('listid');
         $db = $this->db;
         $db->startTransaction();
         // user row first (like the research code), so a research started a moment ago is seen by the laboratory rule
@@ -514,7 +488,25 @@ class BuildingsController extends AbstractGameController
             $this->state->USER['b_tech_planet'] = $locked['b_tech_planet'];
         }
         $this->state->PLANET = $db->selectSingle("SELECT * FROM %%PLANETS%% WHERE id = :planetId FOR UPDATE;", [':planetId' => $this->state->PLANET['id']]);
-        $validCommand = $this->dispatchQueueCommand($TheCommand, $Element, $ListID);
+        $validCommand = true;
+        switch ($TheCommand) {
+            case 'cancel':
+                $this->cancelBuildingFromQueue();
+                break;
+            case 'remove':
+                $this->removeBuildingFromQueue($ListID);
+                break;
+            case 'insert':
+                $this->addBuildingToQueue($Element, true);
+                break;
+            case 'destroy':
+                $this->addBuildingToQueue($Element, false);
+                break;
+            default:
+                error_log($TheCommand);
+                $validCommand = false;
+                break;
+        }
 
         if ($validCommand) {
             $this->ecoObj->saveBuilingQueue($this->state->PLANET);
@@ -523,52 +515,10 @@ class BuildingsController extends AbstractGameController
 
         // a refused insert/destroy says why instead of silently reloading the page
         if (($TheCommand == 'insert' || $TheCommand == 'destroy') && $this->rejection !== null) {
-            return $this->messageResponse($this->state->LNG[$this->rejection], [[
-                'label' => $this->state->LNG['bd_continue'],
-                'url'   => $this->router->generate('game_buildings_show'),
-            ]]);
+            return $this->messageResponse($this->state->LNG[$this->rejection], [['label' => $this->state->LNG['bd_continue'], 'url' => $this->router->generate('game_buildings_show', $this->buildingsRouteParams())]]);
         }
 
-        return $this->redirectToRoute('game_buildings_show');
-    }
-
-    /**
-     * Dispatches a single build queue command on the locked planet row; returns false for unknown commands.
-     */
-    private function dispatchQueueCommand(string $command, int $element, int $listId): bool
-    {
-        switch ($command) {
-            case 'cancel':
-                if ($this->cancelBuildingFromQueue()) {
-                    $this->lyra()->react('cancelled');
-                }
-
-                return true;
-            case 'remove':
-                $this->removeBuildingFromQueue($listId);
-
-                return true;
-            case 'move_up':
-                $this->moveBuildingInQueue($listId, -1);
-
-                return true;
-            case 'move_down':
-                $this->moveBuildingInQueue($listId, 1);
-
-                return true;
-            case 'insert':
-                $this->addBuildingToQueue($element, true);
-
-                return true;
-            case 'destroy':
-                $this->addBuildingToQueue($element, false);
-
-                return true;
-            default:
-                error_log($command);
-
-                return false;
-        }
+        return $this->redirectToRoute('game_buildings_show', $this->buildingsRouteParams());
     }
 
     /**
@@ -583,8 +533,8 @@ class BuildingsController extends AbstractGameController
     private function buildingList(User $userModel, Planet $planetModel, array $queueData, int $QueueCount, float $catchupFactor, object $config): array
     {
 
-        $BuildInfoList = [];
-        $Elements = $this->elements()->allowedOn($this->state->PLANET['planet_type']);
+        $BuildInfoList      = [];
+        $Elements           = $this->elements()->allowedOn((int) $this->state->PLANET['planet_type']);
         $production = $this->hourlyProduction($config);
 
         foreach ($Elements as $Element) {
@@ -619,22 +569,22 @@ class BuildingsController extends AbstractGameController
     private function energyChange(int $Element, int $levelToBuild, object $config): array
     {
         /* Data for eval */
-        $BuildEnergy = $this->state->USER[$this->elements()->column(ENERGY_TECH)];
-        $BuildLevelFactor = 10;
-        $BuildTemp = $this->state->PLANET['temp_max'];
+        $BuildEnergy        = $this->state->USER[$this->elements()->column(ENERGY_TECH)];
+        $BuildLevelFactor   = 10;
+        $BuildTemp          = $this->state->PLANET['temp_max'];
 
         // baseline = the level that will be reached once the queued entries are done
         $BuildLevel = $levelToBuild;
-        $Need = FormulaEvaluator::evaluate($this->elements()->productionFormula($Element, RESOURCE_ENERGY), compact('BuildLevel', 'BuildLevelFactor', 'BuildEnergy', 'BuildTemp'));
+        $Need       = FormulaEvaluator::evaluate($this->elements()->productionFormula($Element, RESOURCE_ENERGY), compact('BuildLevel', 'BuildLevelFactor', 'BuildEnergy', 'BuildTemp'));
 
         $BuildLevel = $levelToBuild + 1;
-        $Prod = FormulaEvaluator::evaluate($this->elements()->productionFormula($Element, RESOURCE_ENERGY), compact('BuildLevel', 'BuildLevelFactor', 'BuildEnergy', 'BuildTemp'));
+        $Prod       = FormulaEvaluator::evaluate($this->elements()->productionFormula($Element, RESOURCE_ENERGY), compact('BuildLevel', 'BuildLevelFactor', 'BuildEnergy', 'BuildTemp'));
 
-        $requireEnergy = $Prod - $Need;
+        $requireEnergy  = $Prod - $Need;
         if (in_array($Element, [solar_plant, SHIP_SOLSAT], true)) {
             $requireEnergy *= $this->eventModifiers()->factor($this->player()->universe, \App\Game\Engagement\Events\EventModifiers::SOLAR); // universe event
         }
-        $requireEnergy = round($requireEnergy * $config->energy_multiplier);
+        $requireEnergy  = round($requireEnergy * $config->energy_multiplier);
 
         return [
             'consumes' => $requireEnergy < 0,
@@ -649,7 +599,12 @@ class BuildingsController extends AbstractGameController
      */
     private function currentBuildQueue(): array
     {
-        return !empty($this->state->PLANET['b_building_id']) ? StoredData::decode($this->state->PLANET['b_building_id']) : [];
+        $CurrentQueue = !empty($this->state->PLANET['b_building_id']) ? StoredData::decode($this->state->PLANET['b_building_id']) : [];
+        if (!is_array($CurrentQueue)) {
+            $CurrentQueue = [];
+        }
+
+        return $CurrentQueue;
     }
 
     /**
@@ -660,8 +615,8 @@ class BuildingsController extends AbstractGameController
     private function busyFlags(mixed $wreckfield): array
     {
         return [
-            'shipyard'   => !empty($this->state->PLANET['b_hangar_id']),
-            'research'   => $this->state->USER['b_tech_planet'] != 0,
+            'shipyard' => !empty($this->state->PLANET['b_hangar_id']),
+            'research' => $this->state->USER['b_tech_planet'] != 0,
             'repairdock' => !empty($wreckfield['repair_order']),
         ];
     }
@@ -719,7 +674,7 @@ class BuildingsController extends AbstractGameController
     {
         $infoEnergy = null;
 
-        $levelToBuild = $this->baseLevel($Element, $queueData);
+        $levelToBuild   = $this->baseLevel($Element, $queueData);
         $levelToDestroy = $levelToBuild;
 
         if (in_array($Element, $this->elements()->ids('prod'))) {
@@ -745,25 +700,25 @@ class BuildingsController extends AbstractGameController
         $factor = $this->protectionRules()->getCatchUpFactorForElement($catchupFactor, $Element, $levelToBuild + 1);
 
         return [
-            'level'            => $this->state->PLANET[$this->elements()->column($Element)],
-            'maxLevel'         => $this->elements()->get($Element)->maxLevel,
-            'infoEnergy'       => $infoEnergy,
-            'costResources'    => $costResources,
-            'costOverflow'     => $costOverflow,
-            'shortfall'        => $Element == $this->state->PLANET['watch_id'] ? $this->watchedShortfall($costOverflow) : null,
-            'elementTime'      => $elementTime,
-            'destroyResources' => $destroyResources,
-            'destroyTime'      => $destroyTime,
-            'destroyOverflow'  => $destroyOverflow,
-            'buyable'          => $buyable,
-            'destroyable'      => $destroyable,
-            'levelToBuild'     => $levelToBuild,
-            'levelToDestroy'   => $levelToDestroy,
-            'timetobuild'      => $timetobuild,
-            'requirements'     => $requirementsList,
-            'filterClass'      => $filterClass,
-            'fade'             => $fade,
-            'factor'           => $catchupFactor != $factor ? round((1 - $factor) * 100, 2) : null,
+            'level'             => $this->state->PLANET[$this->elements()->column($Element)],
+            'maxLevel'          => $this->elements()->get($Element)->maxLevel,
+            'infoEnergy'        => $infoEnergy,
+            'costResources'     => $costResources,
+            'costOverflow'      => $costOverflow,
+            'shortfall'         => $Element == $this->state->PLANET['watch_id'] ? $this->watchedShortfall($costOverflow) : null,
+            'elementTime'       => $elementTime,
+            'destroyResources'  => $destroyResources,
+            'destroyTime'       => $destroyTime,
+            'destroyOverflow'   => $destroyOverflow,
+            'buyable'           => $buyable,
+            'destroyable'       => $destroyable,
+            'levelToBuild'      => $levelToBuild,
+            'levelToDestroy'    => $levelToDestroy,
+            'timetobuild'       => $timetobuild,
+            'requirements'      => $requirementsList,
+            'filterClass'       => $filterClass,
+            'fade'              => $fade,
+            'factor'            => $catchupFactor != $factor ? round((1 - $factor) * 100, 2) : null,
         ];
     }
 }

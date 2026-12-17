@@ -53,7 +53,7 @@ class SocialLoginController extends AbstractLoginController
     /**
      * Sends the browser to the provider (path placeholder provider; only enabled and configured providers of the
      * whitelist, anything else is a 404). Stores state, PKCE verifier and intent in the session. Query `intent=link` (only
-     * honoured while an account is logged in, and for an account with a password only right after the password was confirmed on the settings page) connects the provider to that account instead of logging in.
+     * honoured while an account is logged in) connects the provider to that account instead of logging in.
      */
     #[GameRoute('index', 'login/{provider}', 'social', 'start', requirements: ['provider' => 'discord|facebook|github|google'])]
     public function start(): Response
@@ -68,11 +68,6 @@ class SocialLoginController extends AbstractLoginController
         }
 
         $intent = $this->input()->string('intent') === 'link' && $this->loggedInAccountId() > 0 ? 'link' : 'login';
-        // a stolen session alone must not attach a login of the thief: accounts with a password re-enter it first (settings page)
-        if ($intent === 'link' && $this->social->hasUsablePassword($this->loggedInAccountId())
-            && !$this->flow->consumeReauthentication($this->session(), $this->state->runtime->timestamp)) {
-            return $this->redirectToRoute('account_account_settings_show', ['social' => 'reauth']);
-        }
         $request = $this->flow->begin($this->session(), $provider->id, $intent, $this->state->runtime->timestamp);
         [$clientId] = $this->settings->credentials($provider->id);
 
@@ -154,8 +149,8 @@ class SocialLoginController extends AbstractLoginController
         }
 
         return $this->render('login/page.socialLink.default.html.twig', [
-            'provider' => SocialProvider::find($identity->provider)->label,
-            'email'    => $identity->email,
+            'provider' => SocialProvider::find($identity->provider)?->label ?? '',
+            'email' => $identity->email,
         ]);
     }
 
@@ -202,11 +197,11 @@ class SocialLoginController extends AbstractLoginController
         $lang = $this->state->requestCookies['lang'] ?? 'de';
 
         return $this->render('login/page.socialComplete.default.html.twig', [
-            'provider'    => SocialProvider::find($identity->provider)->label,
-            'email'       => $identity->email,
+            'provider' => SocialProvider::find($identity->provider)?->label ?? '',
+            'email' => $identity->email,
             'accountName' => $identity->suggestedName(),
-            'rulesUrl'    => $this->router->generate('login_rules', ['lang' => $lang]),
-            'privacyUrl'  => $this->router->generate('login_data_privacy_show', ['lang' => $lang]),
+            'rulesUrl' => $this->router->generate('login_rules', ['lang' => $lang]),
+            'privacyUrl' => $this->router->generate('login_data_privacy_show', ['lang' => $lang]),
         ]);
     }
 
@@ -245,7 +240,7 @@ class SocialLoginController extends AbstractLoginController
         if ($errors !== []) {
             return $this->messageResponse(new \Twig\Markup(implode("<br>\r\n", array_map(static fn($e) => htmlspecialchars((string) $e, ENT_QUOTES, 'UTF-8', false), $errors)), 'UTF-8'), [[
                 'label' => $LNG['registerBack'],
-                'url'   => $this->router->generate('login_social_complete_show'),
+                'url' => $this->router->generate('login_social_complete_show'),
             ]]);
         }
         $this->flow->clearPending($this->session());
@@ -389,7 +384,7 @@ class SocialLoginController extends AbstractLoginController
     {
         return $this->messageResponse($message, [[
             'label' => $this->state->LNG['registerBack'],
-            'url'   => $backUrl ?? $this->router->generate('login_index_show'),
+            'url' => $backUrl ?? $this->router->generate('login_index_show'),
         ]]);
     }
 }

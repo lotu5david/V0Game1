@@ -1,0 +1,149 @@
+{% extends 'game/layout.full.html.twig' %}
+{% import '_macros/ui.html.twig' as ui %}
+
+{% block title %}{{ copy.title }}{{ parent() }}{% endblock %}
+{% block pagehead %}{% endblock %}
+
+{% block content %}
+{% set claimedCount = snapshot.goals|filter(g => g.claimed)|length %}
+{% set weekPct = snapshot.weekly.required > 0 ? (snapshot.weekly.days / snapshot.weekly.required * 100) : 0 %}
+{% if weekPct > 100 %}{% set weekPct = 100 %}{% endif %}
+{% set ringR = 54 %}
+{% set ringC = 2 * 3.14159265 * ringR %}
+{% set ringOffset = ringC - (ringC * weekPct / 100) %}
+{% set goalHrefs = {
+	'upgrade_res_energy_3': path('game_buildings_show', {group: 'resources'}),
+	'collect_energy_ratio_4h': path('game_resources_show'),
+	'warehouse_up_or_share': path('game_buildings_show', {group: 'facilities'}),
+	'first_login_5min': path('game_overview_show'),
+	'blueprint_build_5': path('game_assembly_show'),
+	'transport_and_return': path('game_fleet_step1_show')
+} %}
+
+<section class="command ne-section" aria-labelledby="command-title">
+	<header class="command__header">
+		<h1 id="command-title" class="command__title">{{ copy.title }}</h1>
+		<div class="command__chips" aria-label="{{ copy.soft }}">
+			<div class="command__chip command__chip--soft"><span>{{ copy.soft }}</span><strong>{{ snapshot.balance }}</strong></div>
+			<div class="command__chip"><span>今日上限</span><strong>{{ snapshot.daily_granted }} / {{ snapshot.daily_cap }}</strong></div>
+		</div>
+	</header>
+	<hr class="command__rule">
+	<p class="command__caption">{{ copy.caption }}</p>
+
+	{% if flash %}
+		{% set flashError = flash starts with 'error' %}
+		<p class="command__flash{% if flashError %} command__flash--error{% endif %}" role="status">{{ flash }}</p>
+	{% endif %}
+
+	<section class="command-group command-daily" id="daily-goals-box" aria-labelledby="daily-goals-title">
+		<div class="command-group__head">
+			<h2 id="daily-goals-title" class="command-group__title">每日目标</h2>
+			<span class="command-group__meta">{{ snapshot.goal_date }} · 已领 {{ claimedCount }} / {{ snapshot.goals|length }}</span>
+		</div>
+		<div class="command-daily__columns">
+			<ul class="command-daily__list">
+				{% for goal in snapshot.goals %}
+					<li class="command-daily__goal{% if goal.claimed %} is-claimed{% elseif goal.claimable %} is-ready{% endif %}">
+						<span class="command-daily__icon" aria-hidden="true">{% if goal.claimed %}✓{% elseif goal.claimable %}●{% else %}○{% endif %}</span>
+						{% if goalHrefs[goal.goal_key] is defined %}
+							<a class="command-daily__name" href="{{ goalHrefs[goal.goal_key] }}">{{ goal.title }}</a>
+						{% else %}
+							<span class="command-daily__name">{{ goal.title }}</span>
+						{% endif %}
+						<span class="command-daily__progress">{{ goal.progress }} / {{ goal.required }}</span>
+						<span class="command-daily__reward">+{{ goal.reward }} {{ copy.soft }}{% if goal.payout > 0 and goal.payout < goal.reward %}（可领 {{ goal.payout }}）{% endif %}</span>
+						{% if goal.claimable %}
+							<form class="command-daily__action" action="{{ path('game_command_goals_claim') }}" method="post">
+								<input type="hidden" name="kind" value="daily">
+								<input type="hidden" name="goal_key" value="{{ goal.goal_key }}">
+								<button type="submit" class="command-btn command-btn--primary">领取 {{ goal.payout }}</button>
+							</form>
+						{% elseif goal.claimed %}
+							<span class="command-daily__status">已领取</span>
+						{% else %}
+							<span class="command-daily__status command-daily__status--muted">进行中</span>
+						{% endif %}
+					</li>
+				{% else %}
+					<li class="command-daily__empty">今日暂无目标</li>
+				{% endfor %}
+			</ul>
+
+			<div class="command-daily__week" aria-labelledby="weekly-title">
+				<h3 id="weekly-title" class="command-daily__week-title">每周勤勉</h3>
+				<div class="command-daily__ring" role="progressbar" aria-valuemin="0" aria-valuemax="{{ snapshot.weekly.required }}" aria-valuenow="{{ snapshot.weekly.days }}" aria-label="本周勤勉进度">
+					<svg viewBox="0 0 128 128" width="128" height="128" aria-hidden="true">
+						<circle class="command-daily__ring-track" cx="64" cy="64" r="{{ ringR }}" fill="none" stroke-width="8"></circle>
+						<circle class="command-daily__ring-value" cx="64" cy="64" r="{{ ringR }}" fill="none" stroke-width="8"
+							stroke-dasharray="{{ ringC|number_format(2, '.', '') }}"
+							stroke-dashoffset="{{ ringOffset|number_format(2, '.', '') }}"
+							transform="rotate(-90 64 64)"></circle>
+					</svg>
+					<div class="command-daily__ring-label">
+						<strong>{{ snapshot.weekly.days }} / {{ snapshot.weekly.required }}</strong>
+						<span>天</span>
+					</div>
+				</div>
+				<p class="command-daily__week-hint">{{ copy.weeklyHint }}</p>
+				<p class="command-daily__week-reward">奖励 {{ snapshot.weekly.reward }} {{ copy.soft }}</p>
+				{% if snapshot.weekly.claimable %}
+					<form action="{{ path('game_command_goals_claim') }}" method="post">
+						<input type="hidden" name="kind" value="weekly">
+						<button type="submit" class="command-btn command-btn--primary">领取 {{ snapshot.weekly.reward }} {{ copy.soft }}</button>
+					</form>
+				{% elseif snapshot.weekly.claimed %}
+					<p class="command-daily__status">本周已领取</p>
+				{% else %}
+					<p class="command-daily__status command-daily__status--muted">自然周内领满 {{ snapshot.weekly.required }} 天每日目标后可领</p>
+				{% endif %}
+			</div>
+		</div>
+		<p class="command-daily__cap">{{ copy.capHint }} 今日已从每日目标获得 {{ snapshot.daily_granted }} / {{ snapshot.daily_cap }}。</p>
+	</section>
+
+	<section class="command-group" aria-labelledby="milestone-title">
+		<div class="command-group__head">
+			<h2 id="milestone-title" class="command-group__title">里程碑</h2>
+			<span class="command-group__meta">账号进度 · 不计入每日上限</span>
+		</div>
+		<ul class="command-milestone__list">
+			{% for row in snapshot.milestones %}
+				<li class="command-milestone__item{% if row.claimed %} is-claimed{% elseif row.claimable %} is-ready{% elseif not row.stage_enabled %} is-later{% endif %}">
+					<div class="command-milestone__body">
+						<p class="command-milestone__name">{{ row.title }}</p>
+						<p class="command-milestone__meta">
+							<span>+{{ row.reward }} {{ copy.soft }}</span>
+							{% if not row.stage_enabled %}<span>本阶段尚不可领取</span>
+							{% elseif row.claimed %}<span>已领取</span>
+							{% elseif row.reached %}<span>已达成</span>
+							{% else %}<span>未达成</span>{% endif %}
+						</p>
+					</div>
+					{% if row.claimable %}
+						<form action="{{ path('game_command_goals_claim') }}" method="post">
+							<input type="hidden" name="kind" value="milestone">
+							<input type="hidden" name="milestone_key" value="{{ row.milestone_key }}">
+							<button type="submit" class="command-btn command-btn--primary">领取 {{ row.reward }}</button>
+						</form>
+					{% endif %}
+				</li>
+			{% endfor %}
+		</ul>
+	</section>
+
+	<section class="command-group" aria-labelledby="account-title">
+		<div class="command-group__head">
+			<h2 id="account-title" class="command-group__title">账号星徽</h2>
+			<span class="command-group__meta">跨星球共享</span>
+		</div>
+		<div class="command-kv">
+			<div class="command-kv__row"><span>当前余额</span><strong>{{ snapshot.balance }} {{ copy.soft }}</strong></div>
+			<div class="command-kv__row"><span>今日目标已发</span><strong>{{ snapshot.daily_granted }} / {{ snapshot.daily_cap }}</strong></div>
+			<div class="command-kv__row"><span>本周勤勉天数</span><strong>{{ snapshot.weekly.days }} / {{ snapshot.weekly.required }}</strong></div>
+			<div class="command-kv__row"><span>用途限制</span><strong>{{ copy.noSpeed }}</strong></div>
+		</div>
+		<p class="command-group__foot">{{ copy.accountHint }}</p>
+	</section>
+</section>
+{% endblock %}

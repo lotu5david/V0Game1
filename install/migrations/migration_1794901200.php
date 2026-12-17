@@ -63,10 +63,7 @@ try {
         // written as [old, new]
         $masked = array_map($mask, $entry);
         if ($masked !== $entry) {
-            $update->execute([
-                ':data' => App\Game\Core\StoredData::encode($masked),
-                ':id'   => $row['id'],
-            ]);
+            $update->execute([':data' => App\Game\Core\StoredData::encode($masked), ':id' => $row['id']]);
             $changed++;
         }
     }

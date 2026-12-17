@@ -5,10 +5,8 @@ namespace App\Game\Core\Player;
 use App\Game\Enum\MessageType;
 use App\Game\Core\Database;
 use App\Game\Core\ConfigRegistry;
-use App\Game\Core\Language;
 use App\Game\Core\Singleton;
 use App\Game\Core\GameUtilities;
-use App\Game\Notifications\NotificationDispatcher;
 
 /**
  * Stores and delivers in-game messages (messages + users_to_messages), forwards messages, pings Discord for
@@ -20,9 +18,9 @@ class PlayerMessenger
     use GameUtilities;
 
     public function __construct(
-        protected Database       $db,
+        protected Database $db,
         protected ConfigRegistry $configs,
-        protected Singleton      $state,
+        protected Singleton $state,
     ) {}
 
     /**
@@ -129,15 +127,15 @@ class PlayerMessenger
      */
     public function sendMessage(
         int|array $userId,
-        int       $senderId,
-        string    $senderName,
-        int       $messageType,
-        string    $subject,
-        string    $text,
-        int       $time,
-        int       $unread   = 1,
-        ?int      $universe = null,
-        ?string   $groupKey = null,
+        int $senderId,
+        string $senderName,
+        int $messageType,
+        string $subject,
+        string $text,
+        int $time,
+        int $unread = 1,
+        ?int $universe = null,
+        ?string $groupKey = null,
     ): void {
         if (is_null($universe)) {
             $universe = $this->universe()->current();
@@ -160,10 +158,6 @@ class PlayerMessenger
             $this->notifyAdminsOnDiscord($userId, $universe, $senderId, $senderName, $subject);
         }
 
-        if ($messageType === MessageType::User->value || ($messageType === MessageType::Alliance->value && $senderId > 0)) {
-            $this->notifyMessageRecipients($userId, $senderId, $senderName, $messageType, $subject, $text);
-        }
-
         foreach ($userId as $receiverId) {
             $this->achievementGuard()->run(fn() => $this->playerUtilAchievements()->checkPlayerUtilAchievements36($receiverId, $text));
         }
@@ -171,16 +165,16 @@ class PlayerMessenger
 
     /** Inserts the messages row (owner = first receiver) and returns its id. */
     private function insertMessageRow(
-        int     $ownerId,
+        int $ownerId,
         ?string $groupKey,
-        int     $senderId,
-        int     $time,
-        int     $messageType,
-        string  $senderName,
-        string  $subject,
-        string  $text,
-        int     $unread,
-        int     $universe,
+        int $senderId,
+        int $time,
+        int $messageType,
+        string $senderName,
+        string $subject,
+        string $text,
+        int $unread,
+        int $universe,
     ): int {
         $db = $this->db;
 
@@ -224,7 +218,7 @@ class PlayerMessenger
             }
             $sql = 'UPDATE %%MESSAGES%% SET `message_group` = :groupKey WHERE `message_id` = :messageId;';
             $db->update($sql, [
-                ':groupKey'  => $groupKey,
+                ':groupKey' => $groupKey,
                 ':messageId' => $lastMessageId,
             ]);
         }
@@ -258,23 +252,23 @@ class PlayerMessenger
                 continue;
             }
             $db->insert($sqlUserMessage, [
-                ':messageId'     => $messageId,
-                ':userId'        => $receiverId,
-                ':forwarder_id'  => null,
-                ':senderId'      => $senderId === 0 ? null : $senderId,
-                ':messageUnread' => 1,
-                ':created_at'    => $time,
+                ':messageId'        => $messageId,
+                ':userId'           => $receiverId,
+                ':forwarder_id'     => null,
+                ':senderId'         => $senderId === 0 ? null : $senderId,
+                ':messageUnread'    => 1,
+                ':created_at'       => $time,
             ]);
         }
 
         if ($senderId !== 0 || $senderIsReceiver) {
             $db->insert($sqlUserMessage, [
-                ':messageId'     => $messageId,
-                ':userId'        => $senderId,
-                ':forwarder_id'  => null,
-                ':senderId'      => $senderId,
-                ':messageUnread' => 0,
-                ':created_at'    => $time,
+                ':messageId'        => $messageId,
+                ':userId'           => $senderId,
+                ':forwarder_id'     => null,
+                ':senderId'         => $senderId,
+                ':messageUnread'    => 0,
+                ':created_at'       => $time,
             ]);
         }
     }
@@ -296,7 +290,7 @@ class PlayerMessenger
             WHERE `universe` = :universe AND `id` = :userID AND `authlevel` > 0;';
             $admin = $db->selectSingle($sql, [
                 ':universe' => $universe,
-                ':userID'   => $receiverId,
+                ':userID' => $receiverId,
             ]);
 
             if (!empty($admin['discord_hook'])) {
@@ -309,113 +303,12 @@ class PlayerMessenger
 
                 $content = [
                     'Universum' => $universe,
-                    'Absender'  => $senderId . ' - ' . $senderName,
-                    'Betreff'   => $subject,
+                    'Absender' => $senderId . ' - ' . $senderName,
+                    'Betreff' => $subject,
                 ];
 
                 $this->discord()->sendMessage($admin['discord_hook'], $title, $content);
             }
         }
-    }
-
-    /**
-     * Dispatches Web Push / Discord notifications to opted-in receivers of PMs, alliance circulars and ACS invites.
-     *
-     * @param int[] $receiverIds
-     */
-    private function notifyMessageRecipients(
-        array  $receiverIds,
-        int    $senderId,
-        string $senderName,
-        int    $messageType,
-        string $subject,
-        string $text,
-    ): void {
-        $targets = array_values(array_unique(array_filter(
-            array_map('intval', $receiverIds),
-            static fn(int $id): bool => $id > 0 && $id !== $senderId,
-        )));
-        if ($targets === []) {
-            return;
-        }
-
-        try {
-            $opted = $this->loadOptedInRecipients($targets, $messageType);
-            if ($opted === []) {
-                return;
-            }
-            $languages = [];
-            $batch = [];
-            foreach ($opted as $row) {
-                $code = (string) ($row['lang'] ?? '');
-                $lang = $languages[$code] ??= $this->playerLookup()->getLanguage($code !== '' ? $code : null, (int) $row['id']);
-                $batch[] = $this->buildMessageNotification((int) $row['id'], $messageType, $senderName, $subject, $text, $lang);
-            }
-            $this->notifications()->notifyBatch($batch);
-        } catch (\Throwable) {
-            // notification transport or schema errors must never interrupt message delivery
-        }
-    }
-
-    /**
-     * Loads user ids and language codes of recipients who opted into the matching message notification preference.
-     *
-     * @param list<int> $targets
-     * @return list<array<string, mixed>>
-     */
-    private function loadOptedInRecipients(array $targets, int $messageType): array
-    {
-        $condition = $messageType === MessageType::Alliance->value
-            ? 's.`notify_circular` = 1'
-            : '(s.`notify_pm` = 1 OR s.`notify_acs_invite` = 1)';
-
-        return $this->db->select(
-            'SELECT u.`id`, u.`lang` FROM %%USERS%% u INNER JOIN %%USERS_SETTINGS%% s ON s.`user_id` = u.`id`'
-            . ' WHERE u.`id` IN (' . implode(',', $targets) . ') AND ' . $condition . ';',
-        );
-    }
-
-    /**
-     * Builds one NotificationDispatcher batch entry for a PM, alliance circular or ACS invitation.
-     *
-     * @return array{user_id: int, type: string, title: string, body: string, url: string}
-     */
-    private function buildMessageNotification(
-        int      $userId,
-        int      $messageType,
-        string   $senderName,
-        string   $subject,
-        string   $text,
-        Language $lang,
-    ): array {
-        if ($messageType === MessageType::Alliance->value) {
-            return [
-                'user_id' => $userId,
-                'type'    => NotificationDispatcher::TYPE_CIRCULAR,
-                'title'   => $lang['notif_circular_title'],
-                'body'    => $lang->format('notif_circular_body', $senderName, $subject),
-                'url'     => 'game/messages',
-            ];
-        }
-
-        $acsTitle = (string) ($lang['fl_acs_invitation_title'] ?? '');
-        $acsBody = (string) ($lang['fl_acs_invitation_message'] ?? '');
-        if ($acsTitle !== '' && $subject === $acsTitle && ($acsBody === '' || str_contains($text, $acsBody))) {
-            return [
-                'user_id' => $userId,
-                'type'    => NotificationDispatcher::TYPE_ACS_INVITE,
-                'title'   => $lang['notif_acs_invite_title'],
-                'body'    => $lang->format('notif_acs_invite_body', $senderName),
-                'url'     => 'game/fleet',
-            ];
-        }
-
-        return [
-            'user_id' => $userId,
-            'type'    => NotificationDispatcher::TYPE_PM,
-            'title'   => $lang['notif_pm_title'],
-            'body'    => $lang->format('notif_pm_body', $senderName, $subject),
-            'url'     => 'game/messages',
-        ];
     }
 }

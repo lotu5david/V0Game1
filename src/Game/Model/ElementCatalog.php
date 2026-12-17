@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Game\Model;
 
+use App\Game\Core\UniverseRuleset;
+
 /**
  * Read-only catalog of the game elements of the current universe: the only source of the game data tables (formerly
  * the state arrays `$resource`, `$reslist`, `$pricelist`, `$CombatCaps`, `$ProdGrid`, `$requeriments`; GameData builds
@@ -178,8 +180,8 @@ final class ElementCatalog
     /**
      * Catalog of one universe straight from the "vars" cache data (`Cache::getData('vars')`: universe id => the six
      * arrays), without the state: universe 0 holds the defaults, the universe's own rows override them, then the
-     * fixed resources are added exactly like GameData::load() does (901 metal, 902 crystal, 903 deuterium, 911
-     * energy; groups `ressources` and `resstype` 1 tradable, 2 energy, 3 none).
+     * fixed resources are added (901 metal, 902 crystal, 903 deuterium, 911 energy; and 904 silica when the
+     * universe ruleset has the new economy). Groups `ressources` and `resstype` 1 tradable, 2 energy, 3 none.
      *
      * @param array<int, array<string, mixed>> $vars vars cache data by universe id (must contain 0)
      */
@@ -197,8 +199,15 @@ final class ElementCatalog
         $resource[RESOURCE_ENERGY] = 'energy';
 
         $reslist = is_array($data['reslist'] ?? null) ? $data['reslist'] : [];
-        $reslist['ressources'] = [RESOURCE_METAL, RESOURCE_CRYSTAL, RESOURCE_DEUT, RESOURCE_ENERGY];
-        $reslist['resstype'][1] = [RESOURCE_METAL, RESOURCE_CRYSTAL, RESOURCE_DEUT];
+        $rules = UniverseRuleset::for($universe);
+        if ($rules->hasNewEconomy()) {
+            $resource[RESOURCE_SILICA] = 'silica';
+            $reslist['ressources'] = $rules->catalogResourceIds();
+            $reslist['resstype'][1] = $rules->tradableResourceIds();
+        } else {
+            $reslist['ressources'] = [RESOURCE_METAL, RESOURCE_CRYSTAL, RESOURCE_DEUT, RESOURCE_ENERGY];
+            $reslist['resstype'][1] = [RESOURCE_METAL, RESOURCE_CRYSTAL, RESOURCE_DEUT];
+        }
         $reslist['resstype'][2] = [RESOURCE_ENERGY];
         $reslist['resstype'][3] = [];
 
@@ -257,9 +266,9 @@ final class ElementCatalog
      *
      * @return list<int>
      */
-    public function allowedOn(int $planetType): array
+    public function allowedOn(int|string $planetType): array
     {
-        return $this->allowed[$planetType] ?? [];
+        return $this->allowed[(int) $planetType] ?? [];
     }
 
     /**

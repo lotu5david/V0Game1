@@ -47,14 +47,7 @@ final class ApiTokens
 
         $this->db->insert(
             'INSERT INTO %%API_TOKENS%% SET `user_id` = :user, `universe` = :uni, `name` = :name, `token_hash` = :hash, `scopes` = :scopes, `created_at` = :now;',
-            [
-                ':user'   => $userId,
-                ':uni'    => $universe,
-                ':name'   => $name,
-                ':hash'   => self::hash($token),
-                ':scopes' => implode(',', $scopes),
-                ':now'    => $now,
-            ],
+            [':user' => $userId, ':uni' => $universe, ':name' => $name, ':hash' => self::hash($token), ':scopes' => implode(',', $scopes), ':now' => $now],
         );
 
         return $token;
@@ -86,11 +79,7 @@ final class ApiTokens
     /** Revokes one token of the player; false when it is not his or already revoked. */
     public function revoke(int $userId, int $tokenId): bool
     {
-        return $this->db->updateRows('API_TOKENS', ['revoked' => 1], [
-            'id'      => $tokenId,
-            'user_id' => $userId,
-            'revoked' => 0,
-        ]) > 0;
+        return $this->db->updateRows('API_TOKENS', ['revoked' => 1], ['id' => $tokenId, 'user_id' => $userId, 'revoked' => 0]) > 0;
     }
 
     /**
@@ -112,10 +101,10 @@ final class ApiTokens
         }
 
         return [
-            'id'           => (int) $row['id'],
-            'user_id'      => (int) $row['user_id'],
-            'universe'     => (int) $row['universe'],
-            'scopes'       => $row['scopes'] === '' ? [] : explode(',', (string) $row['scopes']),
+            'id' => (int) $row['id'],
+            'user_id' => (int) $row['user_id'],
+            'universe' => (int) $row['universe'],
+            'scopes' => $row['scopes'] === '' ? [] : explode(',', (string) $row['scopes']),
             'last_used_at' => (int) $row['last_used_at'],
         ];
     }

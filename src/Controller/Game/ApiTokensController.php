@@ -7,8 +7,6 @@ namespace App\Controller\Game;
 use App\Api\ApiTokens;
 use App\Routing\GameRoute;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
-use Symfony\Component\HttpFoundation\Session\Flash\FlashBagInterface;
 
 /**
  * Personal tokens of the read-only player API (/api/v1, see App\Controller\Api\ApiController): list, create (the plaintext token
@@ -16,7 +14,7 @@ use Symfony\Component\HttpFoundation\Session\Flash\FlashBagInterface;
  */
 class ApiTokensController extends AbstractGameController
 {
-    protected bool $disableEcoSystem = true;
+    protected $disableEcoSystem = true;
 
     private ApiTokens $tokens;
 
@@ -26,22 +24,11 @@ class ApiTokensController extends AbstractGameController
         $this->tokens = $tokens;
     }
 
-    /** Flash bag of the request session (the session of a web request is always flash-aware). */
-    private function flashBag(): FlashBagInterface
-    {
-        $session = $this->sessions()->symfonySession();
-        if (!$session instanceof FlashBagAwareSessionInterface) {
-            throw new \LogicException('The session has no flash bag.');
-        }
-
-        return $session->getFlashBag();
-    }
-
     /** The token page: active tokens, the create form and the API documentation. */
     #[GameRoute('game', 'game/api', 'api')]
     public function show(): Response
     {
-        $flash = $this->flashBag()->get('api_token');
+        $flash = $this->state->request->getSession()->getFlashBag()->get('api_token');
 
         return $this->page($flash[0] ?? null, null);
     }
@@ -66,7 +53,7 @@ class ApiTokensController extends AbstractGameController
         }
 
         // post-redirect-get: the plaintext waits in the session flash for exactly one display
-        $this->flashBag()->add('api_token', $token);
+        $this->state->request->getSession()->getFlashBag()->add('api_token', $token);
 
         return $this->redirectToRoute('game_api_show');
     }
@@ -98,12 +85,12 @@ class ApiTokensController extends AbstractGameController
         }
 
         return $this->render('game/page.api.default.html.twig', [
-            'apiTokens'   => $tokens,
+            'apiTokens' => $tokens,
             'apiNewToken' => $newToken,
-            'apiNotice'   => $notice,
-            'apiMax'      => ApiTokens::MAX_ACTIVE,
-            'apiScopes'   => ApiTokens::SCOPES,
-            'apiBase'     => substr($this->routeUrl('api_v1_me'), 0, -3),
+            'apiNotice' => $notice,
+            'apiMax' => ApiTokens::MAX_ACTIVE,
+            'apiScopes' => ApiTokens::SCOPES,
+            'apiBase' => substr($this->routeUrl('api_v1_me'), 0, -3),
         ]);
     }
 }

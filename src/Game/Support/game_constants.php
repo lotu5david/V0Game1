@@ -164,11 +164,15 @@ const RESOURCE_METAL = 901;
 const RESOURCE_CRYSTAL = 902;
 const RESOURCE_DEUT = 903;
 const RESOURCE_ENERGY = 911;
+/** Fourth mineral (硅尘). Additive only; 901/902/903/911 meanings are unchanged. */
+const RESOURCE_SILICA = 904;
 
 // buildings
 const metal_mine = 1;
 const crystal_mine = 2;
 const deuterium_sintetizer = 3;
+/** 硅尘萃取厂. New-economy building; id 5 was unused. */
+const silica_mine = 5;
 const solar_plant = 4;
 const university = 6;
 const fusion_plant = 12;
@@ -178,6 +182,10 @@ const SHIPYARD = 21;
 const METAL_STORE = 22;
 const CRYSTAL_STORE = 23;
 const DEUTERIUM_STORE = 24;
+/** Under the new economy, building 22 is the unified 资源仓库; 23/24 are hidden via universe=1 overlay. */
+const RESOURCE_WAREHOUSE = 22;
+/** 资源地堡. New-economy building; id 36 was unused. */
+const RESOURCE_BUNKER = 36;
 const RESEARCH_LABORATORY = 31;
 const TERRAFORMER = 33;
 const REPAIR_DOCK = 35;
@@ -261,6 +269,8 @@ const METAL_PROC_TECH = 131;
 const CRYSTAL_PROC_TECH = 132;
 const DEUTERIUM_PROC_TECH = 133;
 const FUEL_EFFICIENCY_TECH = 134;
+/** 物质分离, unlocks the silica extractor together with research lab 1 and warehouse 2. Id 135 was unused. */
+const MATTER_SEPARATION_TECH = 135;
 const GRAVITON_TECH = 199;
 
 //achievements (ids hidden on the achievements page; every achievement has a trigger now, 8/11/55 are granted by admins)

@@ -1,5 +1,7 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
 /**
  *  2Moons
  *   by Jan-Otto Kröpke 2009-2016
@@ -16,6 +18,8 @@
  */
 
 namespace App\Game\Core;
+
+use App\Game\Economy\NewEconomyContentPolicy;
 
 use App\Game\Engagement\Events\EventModifiers;
 use App\Game\Engagement\Relics\RelicCatalog;
@@ -36,9 +40,9 @@ class BuildFunctions
     use \App\Game\Core\GameUtilities;
 
     public function __construct(
-        protected \App\Game\Core\Database       $db,
+        protected \App\Game\Core\Database $db,
         protected \App\Game\Core\ConfigRegistry $configs,
-        protected \App\Game\Core\Singleton      $state,
+        protected \App\Game\Core\Singleton $state,
     ) {}
 
     /** @var array<mixed> */
@@ -221,6 +225,10 @@ class BuildFunctions
      */
     public function isEnabled(int $elementID): bool
     {
+        $universe = (int) ($this->state->USER['universe'] ?? 0);
+        if ((new NewEconomyContentPolicy())->hideClassicStores($universe, $elementID)) {
+            return false;
+        }
         switch ($elementID) {
             case REPAIR_DOCK:
                 return $this->viewHelpers()->isModuleAvailable(MODULE_REPAIR_DOCK);
@@ -238,13 +246,13 @@ class BuildFunctions
      * @deprecated use buildingTimeFor() with typed User/Planet
      */
     public function getBuildingTime(
-        array  $USER,
-        array  $PLANET,
-        int    $Element,
-        ?array $elementPrice  = null,
-        bool   $forDestroy    = false,
-        ?int   $forLevel      = null,
-        int    $maxQueueIndex = 0,
+        array $USER,
+        array $PLANET,
+        int $Element,
+        ?array $elementPrice = null,
+        bool $forDestroy = false,
+        ?int $forLevel = null,
+        int $maxQueueIndex = 0,
     ): float {
         return $this->buildingTimeFor(
             $this->models()->user($USER),
@@ -271,13 +279,13 @@ class BuildFunctions
      * @param array<int, float|int>|null $elementPrice price to use instead of the computed one
      */
     public function buildingTimeFor(
-        User   $user,
+        User $user,
         Planet $planet,
-        int    $element,
-        ?array $elementPrice  = null,
-        bool   $forDestroy    = false,
-        ?int   $forLevel      = null,
-        int    $maxQueueIndex = 0,
+        int $element,
+        ?array $elementPrice = null,
+        bool $forDestroy = false,
+        ?int $forLevel = null,
+        int $maxQueueIndex = 0,
     ): float {
         $elements = $this->elements();
         $config = $this->configs->get($user->universe);
@@ -390,9 +398,9 @@ class BuildFunctions
      * @deprecated use isBuyableFor() with typed User/Planet
      */
     public function isElementBuyable(
-        array  $USER,
-        array  $PLANET,
-        int    $Element,
+        array $USER,
+        array $PLANET,
+        int $Element,
         ?array $elementPrice = null,
     ): bool {
         return $this->isBuyableFor($this->models()->user($USER), $this->models()->planet($PLANET), $Element, $elementPrice);
@@ -497,7 +505,7 @@ class BuildFunctions
         $MissilesSpace = max(0, $MaxMissiles - $ActuMissiles);
 
         return [
-            INTERCEPTOR_MISSILE    => $MissilesSpace,
+            INTERCEPTOR_MISSILE => $MissilesSpace,
             INTERPLANETARY_MISSILE => floor($MissilesSpace / 2),
         ];
     }

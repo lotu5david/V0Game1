@@ -9,6 +9,8 @@ use App\Game\Core\Database;
 use App\Game\Core\ConfigRegistry;
 use App\Game\Core\Singleton;
 use App\Game\Core\GameUtilities;
+use App\Game\Core\UniverseRuleset;
+use App\Game\Colonisation\ColonisationPolicy;
 
 /**
  * Finds and validates coordinates for planets: free-slot checks, the position strategies for new home planets
@@ -21,9 +23,9 @@ class PlanetPositions
     use GameUtilities;
 
     public function __construct(
-        protected Database       $db,
+        protected Database $db,
         protected ConfigRegistry $configs,
-        protected Singleton      $state,
+        protected Singleton $state,
     ) {}
 
     /**
@@ -51,7 +53,7 @@ class PlanetPositions
             ':universe' => $universe,
             ':galaxy'   => $galaxy,
             ':system'   => $system,
-            ':planet'   => $planet,
+            ':planet' => $planet,
             ':type'     => $type,
         ], 'record');
 
@@ -60,12 +62,7 @@ class PlanetPositions
             // a live derelict field / pirate mothership (map content) occupies the slot
             $count = $db->selectSingle(
                 'SELECT COUNT(*) AS record FROM %%PIRATE_BASES%% WHERE `universe` = :universe AND `kind` > 0 AND `galaxy` = :galaxy AND `system` = :system AND `planet` = :planet;',
-                [
-                    ':universe' => $universe,
-                    ':galaxy'   => $galaxy,
-                    ':system'   => $system,
-                    ':planet'   => $planet,
-                ],
+                [':universe' => $universe, ':galaxy' => $galaxy, ':system' => $system, ':planet' => $planet],
                 'record',
             );
         }
@@ -135,9 +132,9 @@ class PlanetPositions
             }
         }
         $pos = [
-            'galaxy' => $galaxy,
-            'system' => $system,
-            'planet' => $planet,
+            'galaxy'   => $galaxy,
+            'system'   => $system,
+            'planet'   => $planet,
         ];
         return $pos;
     }
@@ -162,9 +159,9 @@ class PlanetPositions
         ) as tab GROUP BY `galaxy` ORDER BY tab.`galaxy` ASC;';
         $result = $db->select($sql, [
             ':universe' => $universe,
-            ':maxGala'  => $config->max_galaxy,
-            ':maxSys'   => $config->max_system,
-            ':ts'       => $this->state->runtime->timestamp,
+            ':maxGala' => $config->max_galaxy,
+            ':maxSys' => $config->max_system,
+            ':ts' => $this->state->runtime->timestamp,
             ':inactive' => INACTIVE,
         ]);
 
@@ -231,7 +228,7 @@ class PlanetPositions
         $sql = 'SELECT `system`, count(`planet`) as anz FROM %%PLANETS%%
             WHERE `planet_type` = 1 AND `galaxy` = :gala AND `universe` = :universe GROUP BY `system`;';
         $result = $this->db->select($sql, [
-            ':gala'     => $galaxy,
+            ':gala' => $galaxy,
             ':universe' => $universe,
         ]);
 
@@ -299,9 +296,9 @@ class PlanetPositions
                 } while (!$this->allowPlanetPosition($planet, null, $universe));
             } while ($this->isPositionFree($universe, $galaxy, $system, $planet) === false);
             $pos = [
-                'galaxy' => $galaxy,
-                'system' => $system,
-                'planet' => $planet,
+                'galaxy'   => $galaxy,
+                'system'   => $system,
+                'planet'  => $planet,
             ];
             return $pos;
         }
@@ -335,14 +332,14 @@ class PlanetPositions
                 GROUP BY p.`galaxy`, p.`system`
                 HAVING COUNT(p.`planet`) < :planetamount;';
             $systems = $db->select($sql, [
-                ':universe'     => $universe,
-                ':maxGala'      => $config->max_galaxy,
-                ':minPos'       => $minPos,
-                ':maxPos'       => $maxPos,
-                ':maxPlanets'   => $maxPlanets,
+                ':universe' => $universe,
+                ':maxGala' => $config->max_galaxy,
+                ':minPos' => $minPos,
+                ':maxPos' => $maxPos,
+                ':maxPlanets' => $maxPlanets,
                 ':planetamount' => $planetamount,
-                ':ts'           => $this->state->runtime->timestamp,
-                ':inactive'     => INACTIVE,
+                ':ts' => $this->state->runtime->timestamp,
+                ':inactive' => INACTIVE,
             ]);
 
             if (!empty($systems)) {
@@ -404,9 +401,9 @@ class PlanetPositions
         $config->last_planet_pos = $planet;
 
         $pos = [
-            'galaxy' => $galaxy,
-            'system' => $system,
-            'planet' => $planet,
+            'galaxy'   => $galaxy,
+            'system'   => $system,
+            'planet'   => $planet,
         ];
         return $pos;
     }
@@ -455,6 +452,12 @@ class PlanetPositions
     public function allowPlanetPosition(int $position, ?array $USER = null, int $universe = ROOT_UNI): bool
     {
         // http://owiki.de/index.php/Astrophysik#.C3.9Cbersicht
+        // New-economy colonisation: no edge-slot astrophysics gate when checking for a player.
+        // Home-planet placement still passes $USER = null and keeps the classic tiers.
+        if (isset($USER) && UniverseRuleset::for((int) $USER['universe'])->hasClassicColonisationV2()) {
+            $config = $this->configs->get($USER['universe']);
+            return ColonisationPolicy::allowPlanetPositionWithoutEdgeGate($position, (int) $config->max_planets);
+        }
 
         if (isset($USER)) {
             $config = $this->configs->get($USER['universe']);
@@ -517,6 +520,38 @@ class PlanetPositions
      * @param array<string, mixed> $USER user row
      * @return int
      */
+
+    /**
+     * Whether the slot is in the new-economy abandon cooldown (design 5.3).
+     * Classic universes always return false (no abandoned_until semantics).
+     */
+    public function isPositionAbandoned(int $universe, int $galaxy, int $system, int $planet, ?int $now = null): bool
+    {
+        if (!UniverseRuleset::for($universe)->hasClassicColonisationV2()) {
+            return false;
+        }
+        $now = $now ?? (int) $this->state->runtime->timestamp;
+        $sql = 'SELECT `abandoned_until` AS until_ts
+            FROM %%PLANETS%%
+            WHERE `universe` = :universe
+            AND `galaxy` = :galaxy
+            AND `system` = :system
+            AND `planet` = :planet
+            AND `planet_type` = :type
+            AND `abandoned_until` > :now
+            LIMIT 1;';
+        $until = $this->db->selectSingle($sql, [
+            ':universe' => $universe,
+            ':galaxy'   => $galaxy,
+            ':system'   => $system,
+            ':planet'   => $planet,
+            ':type'     => PlanetType::Planet->value,
+            ':now'      => $now,
+        ], 'until_ts');
+
+        return ColonisationPolicy::isAbandoned($until === null ? null : (int) $until, $now);
+    }
+
     public function maxPlanetCount(array $USER): int
     {
         $elements = $this->elements();
@@ -549,17 +584,6 @@ class PlanetPositions
      */
     public function currentPlanetCount(array $USER): int
     {
-        if (isset($USER['PLANETS']) && is_array($USER['PLANETS'])) {
-            $count = 0;
-            foreach ($USER['PLANETS'] as $planet) {
-                if ((int) ($planet['planet_type'] ?? 0) === PlanetType::Planet->value) {
-                    $count++;
-                }
-            }
-
-            return $count;
-        }
-
         $db = $this->db;
         $sql = 'SELECT COUNT(*) as state
             FROM %%PLANETS%%
@@ -568,9 +592,9 @@ class PlanetPositions
             AND `destruyed`		= :destroyed;';
 
         $currentPlanetCount = $db->selectSingle($sql, [
-            ':userId'    => $USER['id'],
-            ':type'      => 1,
-            ':destroyed' => 0,
+            ':userId'       => $USER['id'],
+            ':type'         => 1,
+            ':destroyed'    => 0,
         ], 'state');
 
         return $currentPlanetCount;

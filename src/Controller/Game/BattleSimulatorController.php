@@ -18,10 +18,7 @@
 namespace App\Controller\Game;
 
 use Symfony\Component\HttpFoundation\Response;
-use App\Fleet\FleetTemplateStore;
-use App\Fleet\ShipPreset;
 use App\Game\Core\CombatReportValue;
-use App\Game\Core\Player\PlanetQueries;
 use App\Routing\GameRoute;
 use App\Game\Core\BattleReportStore;
 use App\Game\BattleEngine\BattleFleet;
@@ -86,36 +83,11 @@ class BattleSimulatorController extends AbstractGameController
             return $this->jsonResponse(0); // return
         }
 
-        return $this->finishSimulation($battleHandler, $combatResult, $fleetAttack, $fleetDefend, $BattleArray, $simMarker);
-    }
+        [$stealResource, $capacityNeeded] = $this->plunder($battleHandler, $combatResult, $fleetAttack, $this->defenderResources($BattleArray));
 
-    /**
-     * Computes plunder, debris, builds and stores the simulated battle report.
-     *
-     * @param array<int, BattleFleet>      $fleetAttack
-     * @param array<int, BattleFleet>      $fleetDefend
-     * @param array<int, array<int, mixed>> $battleArray
-     */
-    private function finishSimulation(
-        BattleHandler $battleHandler,
-        object        $combatResult,
-        array         $fleetAttack,
-        array         $fleetDefend,
-        array         $battleArray,
-        string        $simMarker,
-    ): Response {
-        [$stealResource, $capacityNeeded] = $this->plunder($battleHandler, $combatResult, $fleetAttack, $this->defenderResources($battleArray));
         $debris = $this->debrisTotals($combatResult);
-        $reportData = $this->simulationReport(
-            $battleHandler,
-            $combatResult,
-            $debris,
-            $stealResource,
-            $capacityNeeded,
-            $fleetAttack,
-            $fleetDefend,
-            $this->targetCoords(),
-        );
+
+        $reportData = $this->simulationReport($battleHandler, $combatResult, $debris, $stealResource, $capacityNeeded, $fleetAttack, $fleetDefend);
 
         return $this->jsonResponse($this->storeReport($reportData, $battleHandler->engine->getName(), $simMarker));
     }
@@ -141,29 +113,16 @@ class BattleSimulatorController extends AbstractGameController
      * @param array<int, mixed> $debris debris per element id
      * @param array<int, BattleFleet> $fleetAttack
      * @param array<int, BattleFleet> $fleetDefend
-     * @param array{galaxy: int, system: int, planet: int, planettype: int}|null $target real target coordinates when supplied
      * @return array<string, mixed>
      */
-    private function simulationReport(
-        BattleHandler $battleHandler,
-        mixed         $combatResult,
-        array         $debris,
-        mixed         $stealResource,
-        float|int     $capacityNeeded,
-        array         $fleetAttack,
-        array         $fleetDefend,
-        ?array        $target = null,
-    ): array {
+    private function simulationReport(BattleHandler $battleHandler, mixed $combatResult, array $debris, mixed $stealResource, float|int $capacityNeeded, array $fleetAttack, array $fleetDefend): array
+    {
         $stealResourceInformation = $this->stealInformation($capacityNeeded);
 
-        $reportInfo = $this->simulationReportInfo($debris, $stealResource, $this->moonChance($debris), $stealResourceInformation, $target);
+        $reportInfo = $this->simulationReportInfo($debris, $stealResource, $this->moonChance($debris), $stealResourceInformation);
 
         $reportData = $battleHandler->GenerateReport($combatResult, $reportInfo, SIM_FIGHT, $fleetAttack, $fleetDefend, $battleHandler->engine->getName());
         unset($reportData['repaired']);
-        $reportData['extraInfo'] = [
-            'simulated'  => true,
-            'realTarget' => $target !== null,
-        ];
 
         return $reportData;
     }
@@ -209,8 +168,8 @@ class BattleSimulatorController extends AbstractGameController
     private function defenderResources(array $BattleArray): array
     {
         return [
-            'metal'     => getNumber($BattleArray[0][1][RESOURCE_METAL]),
-            'crystal'   => getNumber($BattleArray[0][1][RESOURCE_CRYSTAL]),
+            'metal' => getNumber($BattleArray[0][1][RESOURCE_METAL]),
+            'crystal' => getNumber($BattleArray[0][1][RESOURCE_CRYSTAL]),
             'deuterium' => getNumber($BattleArray[0][1][RESOURCE_DEUT]),
         ];
     }
@@ -244,9 +203,9 @@ class BattleSimulatorController extends AbstractGameController
             $stealResource = $battleHandler->calculateSteal($fleetAttack, $defenderResources, $this->state->USER['universe'], true);
         } else {
             $stealResource = [
-                RESOURCE_METAL   => 0,
+                RESOURCE_METAL => 0,
                 RESOURCE_CRYSTAL => 0,
-                RESOURCE_DEUT    => 0,
+                RESOURCE_DEUT => 0,
             ];
         }
 
@@ -272,44 +231,38 @@ class BattleSimulatorController extends AbstractGameController
     }
 
     /**
-     * Report info block of a simulated fight: the real target coordinates when supplied (else the virtual position 1:33:7),
-     * debris, plunder, moon chance and the cargo hint; all moon/fleet destruction fields stay empty.
+     * Report info block of a simulated fight: the virtual start/end position 1:33:7, debris, plunder, moon chance and the cargo hint;
+     * all moon/fleet destruction fields stay empty (nothing is destroyed by a simulation).
      *
      * @param array<int, int|float> $debris
      * @param array<int|string, int|float> $stealResource
-     * @param array{galaxy: int, system: int, planet: int, planettype: int}|null $target
      * @return array<string, mixed>
      */
-    private function simulationReportInfo(
-        array     $debris,
-        array     $stealResource,
-        int|float $chanceCreateMoon,
-        string    $stealResourceInformation,
-        ?array    $target = null,
-    ): array {
+    private function simulationReportInfo(array $debris, array $stealResource, int|float $chanceCreateMoon, string $stealResourceInformation): array
+    {
         return [
-            'thisFleet' => [
-                'start_galaxy' => 1,
-                'start_system' => 33,
-                'start_planet' => 7,
-                'start_type'   => 1,
-                'end_galaxy'   => $target['galaxy'] ?? 1,
-                'end_system'   => $target['system'] ?? 33,
-                'end_planet'   => $target['planet'] ?? 7,
-                'end_type'     => $target['planettype'] ?? 1,
-                'arrival_time' => $this->state->runtime->timestamp,
+            'thisFleet'             => [
+                'start_galaxy'    => 1,
+                'start_system'    => 33,
+                'start_planet'    => 7,
+                'start_type'      => 1,
+                'end_galaxy'      => 1,
+                'end_system'      => 33,
+                'end_planet'      => 7,
+                'end_type'        => 1,
+                'arrival_time'      => $this->state->runtime->timestamp,
             ],
-            'debris'              => $debris,
-            'stealResource'       => $stealResource,
-            'moonChance'          => $chanceCreateMoon,
-            'additionalChance'    => 0,
-            'moonDestroy'         => false,
-            'moonName'            => null,
-            'moonDestroyChance'   => null,
-            'moonDestroySuccess'  => null,
-            'fleetDestroyChance'  => null,
-            'fleetDestroySuccess' => null,
-            'additionalInfo'      => $stealResourceInformation,
+            'debris'                => $debris,
+            'stealResource'         => $stealResource,
+            'moonChance'            => $chanceCreateMoon,
+            'additionalChance'      => 0,
+            'moonDestroy'           => false,
+            'moonName'              => null,
+            'moonDestroyChance'     => null,
+            'moonDestroySuccess'    => null,
+            'fleetDestroyChance'    => null,
+            'fleetDestroySuccess'   => null,
+            'additionalInfo'        => $stealResourceInformation,
         ];
     }
 
@@ -369,11 +322,11 @@ class BattleSimulatorController extends AbstractGameController
     private function simulatedPlayer(int $idOffset, string $nameLabel, int|string $slotId, array $side): array
     {
         return [
-            'id'            => ($idOffset + $slotId + 1),
-            'username'      => $nameLabel . ' Nr.' . ($slotId + 1),
+            'id' => ($idOffset + $slotId + 1),
+            'username'  => $nameLabel . ' Nr.' . ($slotId + 1),
             'military_tech' => getNumber($side[MILITARY_TECH]),
-            'shield_tech'   => getNumber($side[SHIELD_TECH]),
-            'defence_tech'  => getNumber($side[DEFENCE_TECH]),
+            'shield_tech' => getNumber($side[SHIELD_TECH]),
+            'defence_tech' => getNumber($side[DEFENCE_TECH]),
         ];
     }
 
@@ -439,16 +392,16 @@ class BattleSimulatorController extends AbstractGameController
     private function simulatedFleetDetail(): array
     {
         return [
-            'start_galaxy'       => 1,
-            'start_system'       => 33,
-            'start_planet'       => 7,
-            'start_type'         => 1,
-            'end_galaxy'         => 1,
-            'end_system'         => 33,
-            'end_planet'         => 7,
-            'end_type'           => 1,
-            'resource_metal'     => 0,
-            'resource_crystal'   => 0,
+            'start_galaxy' => 1,
+            'start_system' => 33,
+            'start_planet' => 7,
+            'start_type' => 1,
+            'end_galaxy' => 1,
+            'end_system' => 33,
+            'end_planet' => 7,
+            'end_type' => 1,
+            'resource_metal' => 0,
+            'resource_crystal' => 0,
             'resource_deuterium' => 0,
         ];
     }
@@ -601,116 +554,13 @@ class BattleSimulatorController extends AbstractGameController
             }
         }
 
-        $this->state->LNG->includeData(['FLEET']);
         $this->addScript('battlesim.js');
-
-        $fleetList = $e->ids('fleet');
 
         return $this->render('game/page.battleSimulator.default.html.twig', [
             'Slots'         => $Slots,
             'battleinput'   => $BattleArray,
-            'fleetList'     => $fleetList,
+            'fleetList'     => $e->ids('fleet'),
             'defensiveList' => $e->ids('defense'),
-            'target'        => $this->targetCoords(),
-            'fleetSources'  => $this->fleetLoadSources($fleetList),
         ]);
-    }
-
-    /**
-     * Loads the player's planets' ships and saved DB fleet templates for the simulator's "Load fleet from..." selector.
-     *
-     * @param list<int> $fleetIds
-     * @return array{planets: list<array{id: string, label: string, ships: array<int, int>}>, templates: list<array{id: string, label: string, ships: array<int, int>}>}
-     */
-    private function fleetLoadSources(array $fleetIds): array
-    {
-        $flyableIds = ShipPreset::flyable($fleetIds);
-        $templates = [];
-        foreach ((new FleetTemplateStore($this->db))->all((int) $this->state->USER['id']) as $tpl) {
-            $parsed = ShipPreset::parse($tpl['ships'], $flyableIds);
-            if ($parsed !== null) {
-                $templates[] = [
-                    'id'    => 'tpl:' . $tpl['id'],
-                    'label' => $tpl['name'],
-                    'ships' => $parsed,
-                ];
-            }
-        }
-
-        return [
-            'planets'   => $this->planetFleetSources($flyableIds),
-            'templates' => $templates,
-        ];
-    }
-
-    /**
-     * Non-destroyed planets and moons of the current player with their flyable ship counts.
-     *
-     * @param list<int> $flyableIds
-     * @return list<array{id: string, label: string, ships: array<int, int>}>
-     */
-    private function planetFleetSources(array $flyableIds): array
-    {
-        $user = $this->state->USER;
-        $e = $this->elements();
-        $columns = ['id', 'name', 'galaxy', '`system`', 'planet', 'planet_type'];
-        foreach ($flyableIds as $shipId) {
-            $columns[] = '`' . $e->column($shipId) . '`';
-        }
-        $qb = $this->db->qb()
-            ->select(...$columns)
-            ->from($this->db->table('PLANETS'))
-            ->where('id_owner = :userId')
-            ->andWhere('destruyed = 0')
-            ->setParameter('userId', (int) $user['id']);
-        PlanetQueries::orderBySetting($qb, $user['planet_sort'], $user['planet_sort_order'] == 1 ? 'DESC' : 'ASC');
-
-        $moonSuffix = ' (' . $this->state->LNG['fcm_moon'] . ')';
-        $sources = [];
-        foreach ($this->db->fetchAll($qb) as $row) {
-            $ships = [];
-            foreach ($flyableIds as $shipId) {
-                $count = (int) ($row[$e->column($shipId)] ?? 0);
-                if ($count > 0) {
-                    $ships[$shipId] = $count;
-                }
-            }
-            $label = sprintf('%s [%d:%d:%d]%s', $row['name'], (int) $row['galaxy'], (int) $row['system'], (int) $row['planet'], (int) $row['planet_type'] === 3 ? $moonSuffix : '');
-            $sources[] = [
-                'id'    => 'planet:' . (int) $row['id'],
-                'label' => $label,
-                'ships' => $ships,
-            ];
-        }
-
-        return $sources;
-    }
-
-    /**
-     * Optional target coordinates from the request (query or POST), validated against universe bounds.
-     *
-     * @return array{galaxy: int, system: int, planet: int, planettype: int}|null
-     */
-    private function targetCoords(): ?array
-    {
-        $input = $this->input();
-        $galaxy = $input->int('galaxy');
-        $system = $input->int('system');
-        $planet = $input->int('planet');
-        if ($galaxy < 1 || $system < 1 || $planet < 1) {
-            return null;
-        }
-        $config = $this->configs->get();
-        if ($galaxy > $config->max_galaxy || $system > $config->max_system || $planet > $config->max_planets + 3) {
-            return null;
-        }
-        $type = $input->int('planettype', 1);
-
-        return [
-            'galaxy'     => $galaxy,
-            'system'     => $system,
-            'planet'     => $planet,
-            'planettype' => in_array($type, [1, 2, 3], true) ? $type : 1,
-        ];
     }
 }

@@ -2,7 +2,7 @@
  * Web Worker of the bot check: receives the challenge ({salt, challenge, maxnumber}), answers {number} or {error}.
  * Module worker, loaded from our own origin (CSP script-src 'self').
  */
-import { solve } from './pow-solver.js';
+import { solve } from './pow-solver.js?v=http1';
 
 self.onmessage = async (event) => {
   try {

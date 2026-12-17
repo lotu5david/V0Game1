@@ -6,18 +6,7 @@
   {{ b.pagehead(LNG.lm_research, 'flask-conical', meta) }}
 {% endblock %}
 {% block content %}
-	{% set hasBetterLab = bestLabPlanet is not null and bestLabPlanet.level > currentLabLevel %}
-	{% if not hasLab %}
-		<div class="infobox">
-			{{ icon('flask-conical') }}<span>{{ LNG.bd_no_lab }}</span>
-			{% if hasBetterLab %}<a class="button btn-sm" href="{{ path('game_research_show', {cp: bestLabPlanet.id}) }}">Switch to {{ bestLabPlanet.name }} ({{ LNG.tt_lv_short|trim }} {{ bestLabPlanet.level }})</a>{% endif %}
-		</div>
-	{% elseif hasBetterLab %}
-		<div class="infobox">
-			{{ icon('flask-conical') }}
-			<a class="button btn-sm" href="{{ path('game_research_show', {cp: bestLabPlanet.id}) }}">Switch to {{ bestLabPlanet.name }} ({{ LNG.tt_lv_short|trim }} {{ bestLabPlanet.level }})</a>
-		</div>
-	{% endif %}
+	{% if not hasLab %}<div class="infobox">{{ icon('flask-conical') }}<span>{{ LNG.bd_no_lab }}</span></div>{% endif %}
 	{% include 'game/shared.buildqueue.html.twig' with {queuePage: 'research', queueTitle: LNG.lm_research} %}
 
 	{% if IsLabinBuild %}<div class="infobox">{{ icon('triangle-alert') }}<span>{{ LNG.bd_building_lab }}</span></div>{% endif %}
@@ -77,8 +66,6 @@
 							<input type="hidden" name="tech" value="{{ ID }}">
 							<button type="submit" class="colorPositive build_submit">{{ label }}</button>
 						</form>
-					{% elseif blocked and hasBetterLab %}
-						<a class="button colorPositive build_submit" href="{{ path('game_research_show', {cp: bestLabPlanet.id}) }}">Switch to {{ bestLabPlanet.name }} ({{ LNG.tt_lv_short|trim }} {{ bestLabPlanet.level }})</a>
 					{% elseif not atMax %}
 						{{ b.locked(label) }}
 					{% endif %}

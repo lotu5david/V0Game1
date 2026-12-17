@@ -1,0 +1,138 @@
+{% import '_macros/forms.html.twig' as forms -%}
+{% extends layout_template %}
+{% block title %}生产设置{% endblock %}
+{% macro val(v) %}<span class="{% if v > 0 %}colorPositive prod-pos{% elseif v < 0 %}colorNegative prod-neg{% else %}white prod-zero{% endif %}">{{ pretty_number(v) }}</span>{% endmacro %}
+{% import '_macros/ui.html.twig' as ui %}
+{% block pagehead %}{{ ui.page_head('生产设置', 'sliders-horizontal') }}{% endblock %}
+{% block content %}
+	{% if relief and relief.active %}
+		<p class="hint">{{ icon('clock') }} {{ copy.relief }}：<strong>{{ getRestTimeFormat(relief.remaining_seconds, true) }}</strong>（有效仓容 ×{{ relief.warehouse_factor }}，地堡保护 ×{{ relief.bunker_factor }}）</p>
+	{% endif %}
+	<p class="hint">{{ copy.noProcTech }} 总仓容 {{ pretty_number(totalCapacity) }}。</p>
+	<form action="{{ path('game_resources_send') }}" method="post" class="prod-form">
+		<section class="panel panel--flush">
+		<header class="panel__head">
+			<h2>{{ header|default('生产设置') }}</h2>
+			<span class="prod-actions toolbar">
+				<input value="保存" type="submit" id="prod-save" class="btn--primary btn-sm">
+			</span>
+		</header>
+		<div class="table-scroll">
+		<table class="prod-table data">
+			<thead>
+				<tr>
+					<th></th>
+					<th class="num res-metal">{{ names[901] }}</th>
+					<th class="num res-crystal">{{ names[902] }}</th>
+					<th class="num res-deuterium">{{ names[903] }}</th>
+					<th class="num res-silica">{{ names[904] }}</th>
+					<th class="num res-energy">{{ names[911] }}</th>
+					<th class="act"></th>
+				</tr>
+			</thead>
+			<tbody>
+				<tr class="prod-basic">
+					<td>{{ copy.radiation }}</td>
+					<td class="num res-metal">0</td>
+					<td class="num res-crystal">0</td>
+					<td class="num res-deuterium">0</td>
+					<td class="num res-silica">0</td>
+					<td class="num res-energy">{{ pretty_number(basicProduction[911]) }}</td>
+					<td class="act"></td>
+				</tr>
+				{% for productionID, productionRow in productionList %}
+					<tr class="prod-row">
+						<td>{% if productionID == 36 %}{{ copy.bunker }}{% else %}{{ LNG.tech[productionID]|default('建筑 ' ~ productionID) }}{% endif %}
+							<span class="lvl">{{ productionRow.elementLevel }}</span>
+						</td>
+						<td class="num res-metal">{{ _self.val(productionRow.production[901]) }}</td>
+						<td class="num res-crystal">{{ _self.val(productionRow.production[902]) }}</td>
+						<td class="num res-deuterium">{{ _self.val(productionRow.production[903]) }}</td>
+						<td class="num res-silica">{{ _self.val(productionRow.production[904]) }}</td>
+						<td class="num res-energy">{{ _self.val(productionRow.production[911]) }}</td>
+						<td class="act">
+							{% if prodSelector[productionID] is defined %}
+								{{ forms.html_options({'name': "prod[#{productionID}]", 'options': prodSelector[productionID], 'selected': productionRow.prodLevel}) }}
+							{% endif %}
+						</td>
+					</tr>
+				{% endfor %}
+				<tr class="prod-bonus">
+					<td>产量加成</td>
+					{% for resId, cls in {901: 'res-metal', 902: 'res-crystal', 903: 'res-deuterium', 904: 'res-silica'} %}
+						<td class="num {{ cls }}"><span class="prod-pct">×{{ planetBonus[resId]|number_format(2) }}</span></td>
+					{% endfor %}
+					<td class="num res-energy">-</td>
+					<td class="act"></td>
+				</tr>
+				<tr class="prod-storage prod-sep">
+					<td>{{ copy.warehouse }}份额上限</td>
+					{% for resId, cls in {901: 'res-metal', 902: 'res-crystal', 903: 'res-deuterium', 904: 'res-silica'} %}
+						<td class="num {{ cls }}"><span class="colorPositive">{{ storage[resId] }}</span></td>
+					{% endfor %}
+					<td class="num res-energy">-</td>
+					<td class="act"></td>
+				</tr>
+				<tr class="prod-storage">
+					<td>{{ copy.fullIn }}</td>
+					{% for resId, cls in {901: 'res-metal', 902: 'res-crystal', 903: 'res-deuterium', 904: 'res-silica'} %}
+						<td class="num {{ cls }}">{% if stopped[resId] %}<span class="colorNegative">{{ copy.stopped }}</span>{% elseif fullIn[resId] is same as(0) %}<span class="colorNegative">{{ copy.stopped }}</span>{% elseif fullIn[resId] is null %}-{% else %}{{ getRestTimeFormat(fullIn[resId], true) }}{% endif %}</td>
+					{% endfor %}
+					<td class="num res-energy">-</td>
+					<td class="act"></td>
+				</tr>
+				<tr class="prod-storage">
+					<td>{{ copy.shareTitle }}</td>
+					{% for resId, cls in {901: 'res-metal', 902: 'res-crystal', 903: 'res-deuterium', 904: 'res-silica'} %}
+						<td class="num {{ cls }}"><input type="number" name="share[{{ resId }}]" min="5" max="85" step="1" value="{{ shares[resId] }}" style="width:4.5em" aria-label="{{ names[resId] }}份额"></td>
+					{% endfor %}
+					<td class="num res-energy">合计 100%</td>
+					<td class="act"></td>
+				</tr>
+			</tbody>
+			<tfoot>
+				<tr class="prod-total prod-sep">
+					<td>每小时合计</td>
+					<td class="num res-metal">{{ _self.val(totalProduction[901]) }}</td>
+					<td class="num res-crystal">{{ _self.val(totalProduction[902]) }}</td>
+					<td class="num res-deuterium">{{ _self.val(totalProduction[903]) }}</td>
+					<td class="num res-silica">{{ _self.val(totalProduction[904]) }}</td>
+					<td class="num res-energy {% if totalProduction[911] < 0 %}prod-deficit{% endif %}">{{ _self.val(totalProduction[911]) }}</td>
+					<td class="act"></td>
+				</tr>
+				<tr class="prod-total">
+					<td>每日</td>
+					<td class="num res-metal">{{ _self.val(dailyProduction[901]) }}</td>
+					<td class="num res-crystal">{{ _self.val(dailyProduction[902]) }}</td>
+					<td class="num res-deuterium">{{ _self.val(dailyProduction[903]) }}</td>
+					<td class="num res-silica">{{ _self.val(dailyProduction[904]) }}</td>
+					<td class="num res-energy">{{ _self.val(dailyProduction[911]) }}</td>
+					<td class="act"></td>
+				</tr>
+				<tr class="prod-total">
+					<td>每周</td>
+					<td class="num res-metal">{{ _self.val(weeklyProduction[901]) }}</td>
+					<td class="num res-crystal">{{ _self.val(weeklyProduction[902]) }}</td>
+					<td class="num res-deuterium">{{ _self.val(weeklyProduction[903]) }}</td>
+					<td class="num res-silica">{{ _self.val(weeklyProduction[904]) }}</td>
+					<td class="num res-energy">{{ _self.val(weeklyProduction[911]) }}</td>
+					<td class="act"></td>
+				</tr>
+			</tfoot>
+		</table>
+		</div>
+		<p class="panel__foot">{{ copy.shareHint }}{% if not silicaUnlocked %} 硅尘萃取厂尚未解锁（需要科研枢纽 1 级、物质分离 1 级、资源仓库 2 级）。{% endif %}{% if not fusionOn and fusionDeutUse == 0 %} 重氢为 0 时聚变堆关闭。{% endif %} 电能比 {{ (energyRatio * 100)|number_format(1) }}%。</p>
+		{% if totalProduction[911] < 0 %}<p class="panel__foot reason reason--bad colorNegative">{{ icon('triangle-alert') }} 电能不足，四矿产量已按电能比折减。</p>{% endif %}
+		</section>
+		<div class="panel fleet-dock prod-dock"><footer class="panel__foot"><input value="保存" type="submit" class="btn--primary"></footer></div>
+	</form>
+
+	<div class="prod-actions">
+		<form action="{{ path('game_resources_collect') }}" method="post" class="prod-collect">
+			<button type="submit">领取生产</button>
+			{% if collected %}<span>已记录领取。请保持电能比 ≥ 1 持续 4 小时后，到每日指挥目标页领取星徽。</span>{% endif %}
+		</form>
+		<p><a href="{{ path('game_command_goals_show') }}">每日指挥目标 / 星徽</a></p>
+		<p><a href="{{ path('game_assembly_show') }}">装配</a> · <a href="{{ path('game_shipyard_show', {kind: 'shipyard'}) }}">船坞</a> · <a href="{{ path('game_shipyard_show', {kind: 'defense'}) }}">防御</a></p>
+	</div>
+{% endblock %}

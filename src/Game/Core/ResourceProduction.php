@@ -1,5 +1,7 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
 namespace App\Game\Core;
 
 use App\Game\Engagement\Events\EventModifiers;
@@ -8,6 +10,8 @@ use App\Game\Enum\PlanetType;
 use App\Game\Model\Planet;
 use App\Game\Model\ProductionResult;
 use App\Game\Model\User;
+use App\Game\Economy\NewEconomyProduction;
+use App\Game\Economy\WarehousePolicy;
 
 /**
  * Pure production maths of a planet: eco hash, storage/energy/production-per-hour rebuild from the vars-table formulas
@@ -25,9 +29,9 @@ class ResourceProduction
     public ?float $solarOverride = null;
 
     public function __construct(
-        protected Database       $db,
+        protected Database $db,
         protected ConfigRegistry $configs,
-        protected Singleton      $state,
+        protected Singleton $state,
     ) {}
 
     /**
@@ -51,6 +55,10 @@ class ResourceProduction
      */
     public function hashFor(User $user, Planet $planet, Config $config): string
     {
+        if (UniverseRuleset::for($user->universe)->hasNewEconomy()) {
+            return $this->newEconomy()->fingerprint($this->newEconomyInput($user, $planet, $config));
+        }
+
         $elements = $this->elements();
         $hash = [];
         foreach ($elements->ids('prod') as $id) {
@@ -125,6 +133,13 @@ class ResourceProduction
      */
     public function rebuildFor(User $user, Planet $planet, Config $config): array
     {
+        if (UniverseRuleset::for($user->universe)->hasNewEconomy()) {
+            $calc = $this->newEconomy();
+            $rebuilt = $calc->rebuild($this->newEconomyInput($user, $planet, $config));
+
+            return $calc->planetFieldsFromRebuild($rebuilt);
+        }
+
         // Moons get no basic income: produce() returns early for them, the shared config stays untouched.
         $temp = $this->sumBuildings($user, $planet);
 
@@ -179,6 +194,10 @@ class ResourceProduction
      */
     public function energyShortage(User $user, Planet $planet, Config $config): ?array
     {
+        if (UniverseRuleset::for($user->universe)->hasNewEconomy()) {
+            return $this->energyShortageNewEconomy($user, $planet, $config);
+        }
+
         $energy = $planet->energy;
         $energyUsed = abs($planet->energyUsed);
         if ($user->vacation || $energyUsed == 0 || $energy >= $energyUsed) {
@@ -189,16 +208,8 @@ class ResourceProduction
         $temp = $this->sumBuildings($user, $planet);
         $relicBonus = $this->relicBonus()->forPlanet($user->id, $user->universe, $planet->id);
         [$metalBonus, $crystalBonus, $deuteriumBonus, $catchUp] = $this->productionBonuses($user, $planet, $config, $relicBonus);
-        $bonus = [
-            RESOURCE_METAL   => $metalBonus,
-            RESOURCE_CRYSTAL => $crystalBonus,
-            RESOURCE_DEUT    => $deuteriumBonus,
-        ];
-        $procTech = [
-            RESOURCE_METAL   => METAL_PROC_TECH,
-            RESOURCE_CRYSTAL => CRYSTAL_PROC_TECH,
-            RESOURCE_DEUT    => DEUTERIUM_PROC_TECH,
-        ];
+        $bonus = [RESOURCE_METAL => $metalBonus, RESOURCE_CRYSTAL => $crystalBonus, RESOURCE_DEUT => $deuteriumBonus];
+        $procTech = [RESOURCE_METAL => METAL_PROC_TECH, RESOURCE_CRYSTAL => CRYSTAL_PROC_TECH, RESOURCE_DEUT => DEUTERIUM_PROC_TECH];
 
         $loss = [];
         foreach ($bonus as $id => $factor) {
@@ -208,8 +219,8 @@ class ResourceProduction
 
         return [
             'efficiency' => $efficiency,
-            'loss'       => $loss,
-            'deficit'    => $energyUsed - $energy,
+            'loss' => $loss,
+            'deficit' => $energyUsed - $energy,
             'satellites' => $this->satellitesFor($user, $planet, $energyUsed - $energy, $config, $relicBonus),
         ];
     }
@@ -279,10 +290,23 @@ class ResourceProduction
         }
 
         $result = $this->produceFor(Planet::fromState($planet, $resource), $productionTime, $config);
-        foreach ([RESOURCE_METAL, RESOURCE_CRYSTAL, RESOURCE_DEUT] as $resourceId) {
+        $ids = [RESOURCE_METAL, RESOURCE_CRYSTAL, RESOURCE_DEUT];
+        if (UniverseRuleset::for((int) ($planet['universe'] ?? 0))->hasNewEconomy()) {
+            $ids[] = RESOURCE_SILICA;
+        }
+        foreach ($ids as $resourceId) {
             $delta = $result->delta($resourceId);
-            $builded[$resourceId] += $delta;
-            $planet[$resource[$resourceId]] += $delta;
+            $builded[$resourceId] = ($builded[$resourceId] ?? 0) + $delta;
+            $col = $resource[$resourceId] ?? '';
+            if ($col !== '' && isset($planet[$col])) {
+                $planet[$col] += $delta;
+            }
+        }
+        if (UniverseRuleset::for((int) ($planet['universe'] ?? 0))->hasNewEconomy()) {
+            $planet['metal_frac'] = $result->metalFrac;
+            $planet['crystal_frac'] = $result->crystalFrac;
+            $planet['deuterium_frac'] = $result->deuteriumFrac;
+            $planet['silica_frac'] = $result->silicaFrac;
         }
 
         return $planet;
@@ -301,8 +325,12 @@ class ResourceProduction
      */
     public function produceFor(Planet $planet, int|float $productionTime, Config $config): ProductionResult
     {
+        if (UniverseRuleset::for($planet->universe)->hasNewEconomy()) {
+            return $this->produceForNewEconomy($planet, $productionTime, $config);
+        }
+
         if ($planet->isMoon()) {
-            return new ProductionResult(0, 0, 0, $planet->metal, $planet->crystal, $planet->deuterium, $planet->energy, $planet->energyUsed);
+            return new ProductionResult(0, 0, 0, $planet->metal, $planet->crystal, $planet->deuterium, $planet->energy, $planet->energyUsed, 0, $planet->silica, $planet->metalFrac, $planet->crystalFrac, $planet->deuteriumFrac, $planet->silicaFrac);
         }
 
         $metalDelta = $this->cappedProduction(
@@ -510,5 +538,137 @@ class ResourceProduction
         }
 
         return $produced;
+    }
+
+    private function newEconomy(): NewEconomyProduction
+    {
+        return new NewEconomyProduction(UniverseRuleset::for(0));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function newEconomyInput(User $user, Planet $planet, Config $config): array
+    {
+        $warehouse = new WarehousePolicy();
+        $calc = new NewEconomyProduction(UniverseRuleset::for($user->universe));
+
+        return $calc->fromPlanet($user, $planet, [
+            'production_speed' => NewEconomyProduction::productionSpeedFromConfig($config->resource_multiplier),
+            'energy_multiplier' => (float) $config->energy_multiplier,
+            'storage_multiplier' => (float) $config->storage_multiplier,
+            'open_day_start' => $warehouse->universeOpenDayStart(isset($config->start) ? (string) $config->start : null),
+            'cutover_day_start' => $warehouse->universeOpenDayStart(isset($config->cutover_start) ? (string) $config->cutover_start : null),
+            'now' => (int) ($this->state->runtime->timestamp ?? time()),
+            'miner' => $user->minerEnabled && !$user->vacation,
+            'vacation' => $user->vacation,
+        ]);
+    }
+
+    private function produceForNewEconomy(Planet $planet, int|float $productionTime, Config $config): ProductionResult
+    {
+        if ($planet->isMoon()) {
+            return new ProductionResult(0, 0, 0, $planet->metal, $planet->crystal, $planet->deuterium, $planet->energy, $planet->energyUsed, 0, $planet->silica, $planet->metalFrac, $planet->crystalFrac, $planet->deuteriumFrac, $planet->silicaFrac);
+        }
+        $user = new User(
+            id: 0,
+            username: '',
+            universe: $planet->universe,
+            authLevel: 0,
+            authAttack: 0,
+            homePlanetId: 0,
+            galaxy: 0,
+            system: 0,
+            position: 0,
+            registerTime: 0,
+            onlineTime: 0,
+            allianceId: 0,
+            allianceRankId: 0,
+            vacation: false,
+            vacationUntil: 0,
+            vacationStart: 0,
+            banUntil: 0,
+            rebuildProtection: 0,
+            rebuildProtectionAttackers: '',
+            rebuildProtectionLockedUntil: 0,
+            outlawTime: 0,
+            wreckfieldCooldownUntil: 0,
+            totalPoints: 0,
+            researchEnd: 0,
+            researchPlanetId: 0,
+            researchElementId: 0,
+            researchQueue: '',
+            levels: [],
+            factors: [],
+        );
+        $user = $this->economyUser;
+        if ($user === null) {
+            throw new \LogicException('New-economy produceFor() needs ResourceProduction::$economyUser (set by ResourceUpdate).');
+        }
+
+        return $this->produceForUser($user, $planet, $productionTime, $config);
+    }
+
+    /** Set by ResourceUpdate for the new-economy produceFor() path (silica unlock reads the user). */
+    public ?User $economyUser = null;
+
+
+    public function produceForUser(User $user, Planet $planet, int|float $productionTime, Config $config): ProductionResult
+    {
+        if ($planet->isMoon()) {
+            return new ProductionResult(0, 0, 0, $planet->metal, $planet->crystal, $planet->deuterium, $planet->energy, $planet->energyUsed, 0, $planet->silica, $planet->metalFrac, $planet->crystalFrac, $planet->deuteriumFrac, $planet->silicaFrac);
+        }
+        $calc = new NewEconomyProduction(UniverseRuleset::for($user->universe));
+        $input = $this->newEconomyInput($user, $planet, $config);
+        $tick = $calc->integrate($input, $productionTime);
+
+        return new ProductionResult(
+            $tick['delta'][RESOURCE_METAL],
+            $tick['delta'][RESOURCE_CRYSTAL],
+            $tick['delta'][RESOURCE_DEUT],
+            $tick['stock'][RESOURCE_METAL],
+            $tick['stock'][RESOURCE_CRYSTAL],
+            $tick['stock'][RESOURCE_DEUT],
+            $tick['rebuild']['energy'],
+            -$tick['rebuild']['energy_used'],
+            $tick['delta'][RESOURCE_SILICA],
+            $tick['stock'][RESOURCE_SILICA],
+            $tick['frac'][RESOURCE_METAL],
+            $tick['frac'][RESOURCE_CRYSTAL],
+            $tick['frac'][RESOURCE_DEUT],
+            $tick['frac'][RESOURCE_SILICA],
+            $tick['fusion_collapsed'],
+        );
+    }
+
+    /**
+     * @return array{efficiency: float, loss: array<int, float>, deficit: float, satellites: int}|null
+     */
+    private function energyShortageNewEconomy(User $user, Planet $planet, Config $config): ?array
+    {
+        if ($user->vacation) {
+            return null;
+        }
+        $calc = new NewEconomyProduction(UniverseRuleset::for($user->universe));
+        $rebuilt = $calc->rebuild($this->newEconomyInput($user, $planet, $config));
+        $energy = $rebuilt['energy'];
+        $energyUsed = abs($rebuilt['energy_used']);
+        if ($energyUsed == 0 || $energy >= $energyUsed) {
+            return null;
+        }
+        $efficiency = $rebuilt['energy_ratio'];
+        $loss = [];
+        foreach (NewEconomyProduction::MINERALS as $id) {
+            $full = $rebuilt['prod_1x'][$id] * NewEconomyProduction::productionSpeedFromConfig($config->resource_multiplier)
+                * $rebuilt['planet_bonus'][$id] * $rebuilt['miner_bonus'];
+            $loss[$id] = $full * (1 - $efficiency);
+        }
+
+        return [
+            'efficiency' => $efficiency,
+            'loss' => $loss,
+            'deficit' => $energyUsed - $energy,
+            'satellites' => 0,
+        ];
     }
 }

@@ -1,3 +1,4 @@
+{# Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src. #}
 {% import '_macros/ui.html.twig' as ui -%}
 {% extends layout_template %}
 {% block title %}{{ LNG.lm_fleet }}{{ parent() }}{% endblock %}
@@ -44,12 +45,21 @@
   <section class="panel">
     {{ ui.panel_head(LNG.fl_fleet) }}
     <table class="data">
+      {% if FleetComposition is defined and FleetComposition %}
+      {% for row in FleetComposition %}
+      <tr>
+        <td>{{ row.name }}</td>
+        <td class="num">{{ pretty_number(row.quantity) }}</td>
+      </tr>
+      {% endfor %}
+      {% else %}
       {% for ShipID, ShipCount in FleetList %}
       <tr>
         <td>{{ LNG.tech[ShipID] }}</td>
         <td class="num">{{ pretty_number(ShipCount) }}</td>
       </tr>
       {% endfor %}
+      {% endif %}
     </table>
   </section>
 </div>

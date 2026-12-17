@@ -1,37 +1,56 @@
 {% extends layout_template %}
 {% import 'game/macros.buildcard.html.twig' as b %}
-{% block title %}{{ LNG.lm_buildings }}{{ parent() }}{% endblock %}
+{% set buildingGroup = buildingGroup|default(app.request.query.get('group')|default('resources')) %}
+{% set isResourcesGroup = buildingGroup != 'facilities' %}
+{% set pageTitle = pageTitle|default(isResourcesGroup ? (LNG.lm_resources|default('资源')) : (LNG.lm_buildings|default('基建'))) %}
+{% block title %}{{ pageTitle }}{{ parent() }}{% endblock %}
 {% block pagehead %}
-  {% set pname = b.planetname(planetList|default([]))|trim %}
-  {% set meta = (pname ? pname ~ ' · ' : '') ~ planet_field_current ~ ' / ' ~ planet_field_max ~ ' ' ~ LNG.ov_fields ~ (isCatchUp ? ' · ' ~ catchUp ~ ' %' : '') %}
-  {{ b.pagehead(LNG.lm_buildings, 'building-2', meta) }}
+  {% import '_macros/ui.html.twig' as ui %}
+  {% if isResourcesGroup %}
+    {% set pname = b.planetname(planetList|default([]))|trim %}
+    {% set meta = (pname ? pname ~ ' · ' : '') ~ planet_field_current ~ ' / ' ~ planet_field_max ~ ' ' ~ LNG.ov_fields ~ (isCatchUp ? ' · ' ~ catchUp ~ ' %' : '') %}
+    {% set actions %}
+      <a class="button btn-sm" href="{{ path('game_resources_show') }}">{{ icon('sliders-horizontal') }}{{ LNG.ui_production|default('生产') }}</a>
+    {% endset %}
+    {{ ui.page_head(pageTitle, 'chart-column', meta, actions) }}
+  {% else %}
+    {# 基建页头对齐研究：标题 + 追赶百分比，不带星球/空地 meta 与生产按钮。 #}
+    {% set meta = isCatchUp ? catchUp ~ ' %' : null %}
+    {{ b.pagehead(pageTitle, 'building-2', meta) }}
+  {% endif %}
 {% endblock %}
 {% block content %}
-  {% include 'game/shared.buildqueue.html.twig' with {queuePage: 'buildings'} %}
+  {% include 'game/shared.buildqueue.html.twig' with {
+    queuePage: 'buildings',
+    buildingGroup: buildingGroup,
+    queueTitle: isResourcesGroup ? null : pageTitle
+  } %}
 
-  <div class="toolbar">
-    <span class="segmented" role="group"><button id="btn1" data-action="filter-rows" data-filter-group="build" data-hide=".prod, .storage, .other" data-show=".prod">{{ LNG.fm_mining }}</button><button id="btn2" data-action="filter-rows" data-filter-group="build" data-hide=".prod, .storage, .other" data-show=".storage">{{ LNG.fm_storage }}</button><button id="btn3" data-action="filter-rows" data-filter-group="build" data-hide=".prod, .storage, .other" data-show=".other">{{ LNG.fm_other }}</button><button id="btn4" class="selected" data-action="filter-rows" data-filter-group="build" data-hide=".prod, .storage, .other">{{ LNG.fm_all }}</button></span>
-  </div>
-
+  {# Menu split replaces the classic prod/storage/other toolbar. #}
   {% set baseEnd = (umode == 0 and Queue) ? (Queue|last).endtime : ('now'|date('U')) %}
-  <div class="build-grid">
+  {# 基建与研究共用 build-grid；资源页保留 menu-split 四列。 #}
+  <div class="build-grid{% if isResourcesGroup %} build-grid--menu-split{% endif %}">
     {% for ID, Element in BuildInfoList %}
+      {# resources: prod + storage + resource bunker(36). facilities: other, omit missile silo(44). #}
+      {% set fc = Element.filterClass %}
+      {% set showCard = isResourcesGroup
+        ? (fc in ['prod', 'storage'] or ID == 36)
+        : (fc == 'other' and ID != 36 and ID != 44) %}
+      {% if showCard %}
       {% set atMax = Element.maxLevel == Element.levelToBuild %}
       {% set queued = Element.levelToBuild > Element.level %}
-      {% set label = (Element.level == 0 and Element.levelToBuild == 0) ? LNG.bd_build : LNG.bd_build_next_level ~ (Element.levelToBuild + 1) %}
+      {% set label = (Element.level == 0 and Element.levelToBuild == 0) ? (LNG.bd_build|default('建造')) : LNG.bd_build_next_level ~ (Element.levelToBuild + 1) %}
 
       {% set watch_toggle %}
         {% if ID == watch %}
-          <a class="card__watch is-on" data-keep-scroll href="{{ path('game_buildings_show', {watch: 0}) }}" aria-label="{{ LNG.ui_unwatch }}" data-tip="{{ LNG.ui_unwatch }}">{{ icon('star') }}</a>
+          <a class="card__watch is-on" data-keep-scroll href="{{ path('game_buildings_show', {watch: 0, group: buildingGroup}) }}" aria-label="{{ LNG.ui_unwatch }}" data-tip="{{ LNG.ui_unwatch }}">{{ icon('star') }}</a>
         {% else %}
-          <a class="card__watch" data-keep-scroll href="{{ path('game_buildings_show', {watch: ID}) }}" aria-label="{{ LNG.ui_watch }}" data-tip="{{ LNG.ui_watch }}">{{ icon('star') }}</a>
+          <a class="card__watch" data-keep-scroll href="{{ path('game_buildings_show', {watch: ID, group: buildingGroup}) }}" aria-label="{{ LNG.ui_watch }}" data-tip="{{ LNG.ui_watch }}">{{ icon('star') }}</a>
         {% endif %}
       {% endset %}
 
+      {# Next-level energy sentence is on the card hover tip (macros.buildcard), not a permanent hint. #}
       {% set extra %}
-        {% if Element.infoEnergy and not Element.requirements %}
-          <p class="hint">{{ LNG.bd_next_level }} {{ LNG.format(Element.infoEnergy.consumes ? 'bd_need_engine' : 'bd_more_engine', Element.infoEnergy.amount, LNG.tech[911]) }}</p>
-        {% endif %}
         {% if Element.factor != null and not Element.requirements and Element.buyable %}
           <span class="tag tag--info tooltip" data-tooltip-content="{{ LNG.sys_catchup_tooltip }}">{{ LNG.format('sys_catchup_short', Element.factor) }} %</span>
         {% endif %}
@@ -42,7 +61,6 @@
         {% if vacation %}
           <span class="reason">{{ LNG.op_options_vacation_activated }}</span>
         {% elseif Element.requirements %}
-          {# the requirement tags above say what is missing #}
         {% elseif atMax %}
           <span class="reason">{{ LNG.bd_maxlevel }}</span>
         {% elseif not CanBuildElement %}
@@ -63,6 +81,7 @@
           <form action="{{ path('game_buildings_command') }}" method="post" class="build_form">
             <input type="hidden" name="cmd" value="insert">
             <input type="hidden" name="building" value="{{ ID }}">
+            <input type="hidden" name="group" value="{{ buildingGroup }}">
             <button type="submit" class="colorPositive build_submit">{{ label }}</button>
           </form>
         {% elseif not atMax %}
@@ -75,7 +94,6 @@
           {% if ID == 43 %}<a href="#" data-action="dialog-info" data-id="{{ ID }}">{{ LNG.bd_jump_gate_action }}</a>{% endif %}
           {% if ID == 34 %}<a href="{{ path('game_alliance_depot_show') }}">{{ LNG.bd_depot_action }}</a>{% endif %}
           {% if Element.destroyable %}{% set tt_destroy %}
-          {# Start Destruction Popup #}
           <table class='tt-destroy'>
             <tr>
               <th colspan='2'>{{ LNG.bd_price_for_destroy }} {{ LNG.tech[ID] }} {{ Element.levelToDestroy }}</th>
@@ -95,6 +113,7 @@
                 <form action='{{ path('game_buildings_command') }}' method='post' class='build_form'>
                   <input type='hidden' name='cmd' value='destroy'>
                   <input type='hidden' name='building' value='{{ ID }}'>
+                  <input type='hidden' name='group' value='{{ buildingGroup }}'>
                   <button type='submit' class='build_submit onlist'>{{ LNG.bd_dismantle }}</button>
                 </form>
               </td>
@@ -124,6 +143,7 @@
         tz: TIMEZONESTRING,
         action: action,
       }) }}
+      {% endif %}
     {% endfor %}
   </div>
   {{ tooltip_templates() }}

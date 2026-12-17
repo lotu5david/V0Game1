@@ -1,13 +1,13 @@
 {# Phones: bottom tab bar in thumb reach (game.css, shown ≤ 60rem). The last tab opens the menu as a bottom sheet. #}
 {% set tbPage = (app.request.attributes.get('_page') ?: 'overview')|lower %}
 {% set tbAlerts = (new_message|default(0)) + (new_allyrequests|default(0)) + (new_buddyrequests|default(0)) %}
-<nav class="tabbar" aria-label="{{ LNG.ui_nav_quick }}">
-  <a class="tabbar__item" href="{{ path('game_overview_show') }}"{% if tbPage in ['overview', 'tutorial'] %} aria-current="page"{% endif %}>{{ icon('layout-dashboard') }}<span>{{ LNG.lm_overview }}</span></a>
-  <a class="tabbar__item" href="{{ path('game_buildings_show') }}"{% if tbPage in ['buildings', 'research', 'shipyard', 'repairdock', 'techtree'] %} aria-current="page"{% endif %}>{{ icon('building-2') }}<span>{{ LNG.lm_buildings }}</span></a>
-  <a class="tabbar__item" href="{{ path('game_galaxy_show') }}"{% if tbPage == 'galaxy' %} aria-current="page"{% endif %}>{{ icon('galaxy') }}<span>{{ LNG.lm_galaxy }}</span></a>
-  <a class="tabbar__item" href="{{ path('game_fleet_table_show') }}"{% if tbPage starts with 'fleet' and tbPage != 'fleetdealer' %} aria-current="page"{% endif %}>{{ icon('send') }}<span>{{ LNG.lm_fleet }}</span></a>
+<nav class="tabbar" aria-label="{{ LNG.ui_nav_quick|default('快捷导航') }}">
+  <a class="tabbar__item" href="{{ path('game_overview_show') }}"{% if tbPage in ['overview', 'tutorial'] %} aria-current="page"{% endif %}>{{ icon('layout-dashboard') }}<span>{{ LNG.lm_overview|default('概览') }}</span></a>
+  <a class="tabbar__item" href="{{ path('game_buildings_show', {group: 'facilities'}) }}"{% if tbPage == 'buildings' and (app.request.query.get('group')|default('')) == 'facilities' %} aria-current="page"{% endif %}>{{ icon('building-2') }}<span>{{ LNG.lm_buildings|default('基建') }}</span></a>
+  <a class="tabbar__item" href="{{ path('game_market_center_show') }}"{% if tbPage == 'marketcenter' %} aria-current="page"{% endif %}>{{ icon('store') }}<span>{{ LNG.lm_market_center|default('交易中心') }}</span></a>
+  <a class="tabbar__item" href="{{ path('game_fleet_table_show') }}"{% if tbPage starts with 'fleet' and tbPage != 'fleetdealer' %} aria-current="page"{% endif %}>{{ icon('send') }}<span>{{ LNG.lm_fleet|default('舰队') }}</span></a>
   <button type="button" class="tabbar__item" data-sidebar-toggle aria-controls="sidebar" aria-expanded="false">
-    {{ icon('menu') }}<span>{{ LNG.ui_menu }}</span>
-    <b class="tabbar__badge" data-base-alerts="{{ tbAlerts }}"{% if tbAlerts == 0 %} hidden{% endif %}>{{ tbAlerts > 99 ? '99+' : tbAlerts }}</b>
+    {{ icon('menu') }}<span>{{ LNG.ui_menu|default('菜单') }}</span>
+    {% if tbAlerts > 0 %}<b class="tabbar__badge">{{ tbAlerts > 99 ? '99+' : tbAlerts }}</b>{% endif %}
   </button>
 </nav>

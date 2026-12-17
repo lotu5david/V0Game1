@@ -82,7 +82,7 @@ registerErrorPasswordLength: Your password must be at least %s characters long.
 registerErrorPasswordSame: The two passwords don't match.
 registerErrorRules: Please accept the rules to continue.
 registerErrorUniClosed: Registration is closed in this universe.
-registerErrorUsernameChar: Your username may only contain letters, numbers, spaces, _, - and .
+registerErrorUsernameChar: Your username may contain letters (including Chinese and other scripts), numbers, spaces, _, - and .
 registerErrorUsernameEmpty: Please enter a username.
 registerErrorUsernameExist: That username is already taken.
 registerLanguage: Language
@@ -101,8 +101,8 @@ registerSendComplete: >-
 registerTimezone: Time zone
 registerUsername: Username
 registerUsernameDesc: >-
-  Use 3 to 25 characters: letters, numbers, spaces, periods, hyphens and
-  underscores.
+  You can use letters (including Chinese and other scripts), numbers, spaces,
+  periods, hyphens and underscores, up to 32 characters.
 registerWelcomePMSenderName: Administrator
 registerWelcomePMSubject: Welcome
 registerWelcomePMText: >-
@@ -203,8 +203,6 @@ socialConnected: "Connected"
 socialConnectedAs: "Connected (%s)"
 socialNotConnected: "Not connected"
 socialConnect: "Connect"
-socialReauthFailed: "Enter your current password to connect a service."
-socialConnectPassword: "Current password"
 socialDisconnect: "Disconnect"
 socialLinked: "The service is now connected to your account."
 socialUnlinked: "The service has been disconnected."

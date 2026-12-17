@@ -18,9 +18,9 @@ class WreckfieldMaintenance
     private $repairJobWreckfield = null;
 
     public function __construct(
-        protected \App\Game\Core\Database       $db,
+        protected \App\Game\Core\Database $db,
         protected \App\Game\Core\ConfigRegistry $configs,
-        protected \App\Game\Core\Singleton      $state,
+        protected \App\Game\Core\Singleton $state,
     ) {}
 
     /**
@@ -43,7 +43,6 @@ class WreckfieldMaintenance
         $sql = "SELECT * FROM %%PLANET_WRECKFIELD%% WHERE `planetID` = :planetID FOR UPDATE;";
         $wreckfield = $db->selectSingle($sql, [':planetID' => $planet['id']]);
         $this->repairJobWreckfield = [$planet['id'], $wreckfield];
-        $this->state->wreckfields[(int) $planet['id']] = is_array($wreckfield) ? $wreckfield : false;
 
         if (!empty($wreckfield['repair_order']) && $wreckfield['repair_order_end'] <= $time - TIME_72_HOURS) {
             $ElementQueue = StoredData::decode($wreckfield['repair_order']);
@@ -56,9 +55,9 @@ class WreckfieldMaintenance
                     $builded[$elementID] = 0;
                 }
 
-                $repaired[$elementID] += $amount;
-                $builded[$elementID] += $amount;
-                $planet[$elements->column($elementID)] += $amount;
+                $repaired[$elementID]           += $amount;
+                $builded[$elementID]            += $amount;
+                $planet[$elements->column($elementID)]  += $amount;
             }
 
             $sql = "UPDATE %%PLANET_WRECKFIELD%% SET `repair_order` = '', `repair_order_start` = 0, `repair_order_end` = 0
@@ -68,7 +67,6 @@ class WreckfieldMaintenance
             $this->repairJobWreckfield[1]['repair_order'] = '';
             $this->repairJobWreckfield[1]['repair_order_start'] = 0;
             $this->repairJobWreckfield[1]['repair_order_end'] = 0;
-            $this->state->wreckfields[(int) $planet['id']] = $this->repairJobWreckfield[1];
         }
 
         return $planet;
@@ -100,17 +98,13 @@ class WreckfieldMaintenance
             if (empty($wreckfield['repair_order']) || empty(StoredData::decode((string) $wreckfield['repair_order']))) {
                 $sql = "DELETE FROM %%PLANET_WRECKFIELD%% WHERE `planetID` = :planetID;";
                 $db->delete($sql, [':planetID' => $planetID]);
-                $this->state->wreckfields[$planetID] = false;
             } else {
                 $sql = "UPDATE %%PLANET_WRECKFIELD%% SET `ships` = ''
                     WHERE `planetID` = :planetID;";
                 $db->update($sql, [':planetID' => $planetID]);
-                $wreckfield['ships'] = '';
-                $this->state->wreckfields[$planetID] = $wreckfield;
             }
             return true;
         }
-        $this->state->wreckfields[$planetID] = is_array($wreckfield) ? $wreckfield : false;
         return false;
     }
 }

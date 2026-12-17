@@ -38,7 +38,7 @@ class ContractsController extends AbstractGameController
         $universe = (int) $USER['universe'];
         $now = $this->state->runtime->timestamp;
         (new Contracts($this->db, $this->configs, $this->state))->ensureWeek($universe, (int) $USER['id'], $now);
-        $board = (new ContractBoard($this->db, $this->configs))->summary((int) $USER['id'], $universe, $now);
+        $board = (new ContractBoard($this->db, $this->configs, $this->state))->summary((int) $USER['id'], $universe, $now);
         foreach ($board['contracts'] as &$contract) {
             $contract['label'] = $LNG->format('eng_ct_kind_' . $contract['kind'], $this->viewHelpers()->prettyNumber($contract['target']));
             $contract['progressText'] = $this->viewHelpers()->prettyNumber($contract['progress']) . ' / ' . $this->viewHelpers()->prettyNumber($contract['target']);
@@ -53,10 +53,10 @@ class ContractsController extends AbstractGameController
         $notice = $this->input()->string('notice');
 
         return $this->render('game/page.contracts.default.html.twig', $board + [
-            'daysLeft'     => intdiv($left, 86400),
-            'hoursLeft'    => intdiv($left % 86400, 3600),
+            'daysLeft' => intdiv($left, 86400),
+            'hoursLeft' => intdiv($left % 86400, 3600),
             'resourceMode' => (int) ($this->configs->get($universe)->contracts_reward_mode ?? 0) === 1 && (int) ($this->configs->get($universe)->contracts_resource_cap ?? 0) > 0,
-            'notice'       => in_array($notice, self::NOTICES, true) ? $LNG['eng_ct_notice_' . $notice] : null,
+            'notice' => in_array($notice, self::NOTICES, true) ? $LNG['eng_ct_notice_' . $notice] : null,
         ]);
     }
 
@@ -67,7 +67,7 @@ class ContractsController extends AbstractGameController
     public function claim(): Response
     {
         $USER = $this->state->USER;
-        $result = (new ContractBoard($this->db, $this->configs))->claim(
+        $result = (new ContractBoard($this->db, $this->configs, $this->state))->claim(
             (int) $USER['id'],
             (int) $USER['universe'],
             $this->input()->int('id'),
@@ -85,7 +85,7 @@ class ContractsController extends AbstractGameController
     public function reroll(): Response
     {
         $USER = $this->state->USER;
-        $done = (new ContractBoard($this->db, $this->configs))->reroll(
+        $done = (new ContractBoard($this->db, $this->configs, $this->state))->reroll(
             (int) $USER['id'],
             (int) $USER['universe'],
             $this->input()->int('id'),

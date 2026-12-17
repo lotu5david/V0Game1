@@ -1,6 +1,6 @@
 // Empire page: collapsible row groups and the two score charts (points history on a log scale; score change
 // per interval as bars + line on two aligned axes). Data: <script id="empire-chart-data"> (EmpireController).
-import { on, cookie, getJSON } from '../app/core.js';
+import { on, cookie } from '../app/core.js';
 import { onPage } from '../app/page.js';
 
 // Chart.js (app/charts.js) is imported only when a chart is about to be shown, see loadCharts()
@@ -50,39 +50,12 @@ on(document, 'click', '[data-toggle-rows]', (event, el) => {
   const hidden = !current.includes(target);
   setFolded(hidden ? [...current, target] : current.filter((name) => name !== target));
   localStorage.setItem(target, String(hidden));
+  if (target === 'chart' && !hidden) {
+    // the charts are built on first open; canvases measured 0×0 while hidden
+    showCharts();
+  }
 });
-const TABLE_TOGGLES = {
-  empire_showProdPerHour: 'show-prod',
-  empire_showStorageFilled: 'show-full',
-  empire_highlightBuildable: 'hl-buildable',
-  empire_highlightNonBuildable: 'hl-nonbuildable',
-};
-on(document, 'input', 'input[data-cookie]', (event, input) => {
-  if (!(input instanceof HTMLInputElement)) return;
-  cookie.set(input.dataset.cookie, input.checked);
-  const tableClass = TABLE_TOGGLES[input.dataset.cookie];
-  if (tableClass) document.querySelector('.empire-table')?.classList.toggle(tableClass, input.checked);
-});
-
-// ------------------------------------------------------------------ resource collector preview select-all
-
-on(document, 'change', 'input[data-collect-toggle-all]', (event, master) => {
-  const table = master.closest('table');
-  if (!table) return;
-  table.querySelectorAll('input[name="sources[]"]').forEach((box) => {
-    box.checked = master.checked;
-  });
-});
-
-on(document, 'change', 'input[name="sources[]"]', (event, box) => {
-  const table = box.closest('table');
-  const master = table?.querySelector('input[data-collect-toggle-all]');
-  if (!master) return;
-  const boxes = Array.from(table.querySelectorAll('input[name="sources[]"]'));
-  const checked = boxes.filter((el) => el.checked).length;
-  master.checked = checked > 0 && checked === boxes.length;
-  master.indeterminate = checked > 0 && checked < boxes.length;
-});
+on(document, 'input', 'input[data-cookie]', (event, input) => cookie.set(input.dataset.cookie, input.checked));
 
 /** Marks the table wrapper `.is-fit` while the table fits its width (then the page scrolls, header row sticks to the top bar); re-checked on resize and when row groups fold. Returns the cleanup. */
 function fitWatch() {
@@ -496,25 +469,15 @@ function loadCharts() {
   return chartsLoading;
 }
 
-/** Loads the chart data from the server on first explicit open (kept out of the initial document). */
-async function fetchChartData() {
-  const el = document.getElementById('empire-chart-data');
-  if (el?.textContent) {
-    return JSON.parse(el.textContent);
-  }
-  const url = document.getElementById('empire-chart-open')?.dataset.chartUrl;
-  return url ? getJSON(url) : null;
-}
-
 /** Builds the two charts (first call) or resizes them (after the group opened). Only while the chart group is open. */
 async function showCharts() {
-  if (foldedGroups().includes('chart')) return false;
-  let data = null;
+  if (foldedGroups().includes('chart')) return;
+  const el = document.getElementById('empire-chart-data');
+  if (!el) return;
   await loadCharts();
   if (!Chart.getChart('playerChart')) {
-    data = await fetchChartData();
-    if (!data) return false;
     applyPageTheme();
+    const data = JSON.parse(el.textContent);
     // one task per chart, so the main thread is never blocked for both at once
     const yieldToBrowser = () => new Promise((resolve) => setTimeout(resolve));
     pointsChart(data);
@@ -522,39 +485,27 @@ async function showCharts() {
     changeChart(data);
   }
   requestAnimationFrame(() => ['playerChart', 'playerChartBars'].forEach((id) => Chart.getChart(id)?.resize()));
-  return true;
 }
 
 // ------------------------------------------------------------------ start
 
 onPage(import.meta.url, () => {
   const stopFit = initGroups();
-  const openButton = document.getElementById('empire-chart-open');
-  const openCharts = async () => {
-    if (foldedGroups().includes('chart') || !openButton) {
-      return;
-    }
-    openButton.disabled = true;
-    try {
-      document.getElementById('empire-chart-preview')?.setAttribute('hidden', '');
-      document.getElementById('empire-chart-points')?.removeAttribute('hidden');
-      document.getElementById('empire-chart-bars')?.removeAttribute('hidden');
-      const shown = await showCharts();
-      if (shown === false) {
-        document.getElementById('empire-chart-preview')?.removeAttribute('hidden');
-        document.getElementById('empire-chart-points')?.setAttribute('hidden', '');
-        document.getElementById('empire-chart-bars')?.setAttribute('hidden', '');
-      } else {
-        openButton.setAttribute('hidden', '');
+  const row = document.querySelector('tr.chart');
+  let observer = null;
+  if (row && document.getElementById('empire-chart-data')) {
+    // open group: build the charts once the row comes near the viewport (nothing is loaded while it is folded or far below)
+    observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting) && !foldedGroups().includes('chart')) {
+        observer.disconnect();
+        showCharts();
       }
-    } finally {
-      openButton.disabled = false;
-    }
-  };
-  openButton?.addEventListener('click', openCharts);
+    }, { rootMargin: '200px' });
+    observer.observe(row);
+  }
   return () => {
     stopFit();
-    openButton?.removeEventListener('click', openCharts);
+    observer?.disconnect();
     if (Chart) ['playerChart', 'playerChartBars'].forEach((id) => Chart.getChart(id)?.destroy());
   };
 });

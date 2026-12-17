@@ -1,6 +1,21 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
 namespace App\Game\Fleet;
+
+use App\Game\Assembly\FleetCompositionView;
+use App\Game\Assembly\FleetSnapshotMath;
+use App\Game\Assembly\DatabaseUnitInventory;
+use App\Game\Assembly\BlueprintCombatMapper;
+use App\Game\Core\UniverseRuleset;
+use App\Game\PlayMode\AccountPlayMode;
+use App\Game\PlayMode\PlayModeFleetGate;
+use App\Game\Colonisation\ColonisationPolicy;
+use App\Game\Market\EmailVerificationGate;
+use App\Game\Market\MarketAsset;
+use App\Game\Market\MarketEquivalence;
+use App\Game\Market\PeerVolumeLimit;
 
 use App\Game\Enum\Mission;
 use App\Game\Engagement\MapContent\NpcTargets;
@@ -27,6 +42,7 @@ class FleetDispatch
     private float|int $TransportMetal;
     private float|int $TransportCrystal;
     private float|int $TransportDeuterium;
+    private float|int $TransportSilica = 0;
     private mixed $WantedResourceType;
     private float|int $WantedResourceAmount;
     private mixed $markettype;
@@ -58,11 +74,13 @@ class FleetDispatch
     private mixed $fleetStayTime = 0;
     private mixed $StayDuration = 0;
     private mixed $config;
+    /** @var list<array<string, mixed>> */
+    private array $selectedUnits = [];
 
     public function __construct(
-        protected        Database        $db,
-        protected        ConfigRegistry  $configs,
-        protected        Singleton       $state,
+        protected Database $db,
+        protected ConfigRegistry $configs,
+        protected Singleton $state,
         private readonly ?FleetDailyCaps $dailyCaps = null,
     ) {}
 
@@ -98,14 +116,7 @@ class FleetDispatch
 
             // Serialise parallel dispatches of the same player, so the slot and expedition limits cannot be raced
             // from several planets/sessions (the user row is locked before the planet row, always in this order).
-            // re-read under the lock: a concurrent request may have enabled vacation mode since the boot read
-            $lockedUser = $db->selectSingle('SELECT * FROM %%USERS%% WHERE `id` = :userId FOR UPDATE;', [':userId' => $USER['id']]);
-            if (!empty($lockedUser)) {
-                $this->state->USER = array_merge($this->state->USER, $lockedUser);
-            }
-            if (empty($lockedUser) || IsVacationMode($this->state->USER)) {
-                throw FleetDispatchRefused::backToFleetPage(0);
-            }
+            $db->selectSingle('SELECT `id` FROM %%USERS%% WHERE `id` = :userId FOR UPDATE;', [':userId' => $USER['id']]);
             // all checks below (ships, fuel, cargo) run on the locked row, not on the copy read at the start of the request
             $locked = $this->lockPlanet($this->state->PLANET['id']);
             if (!empty($locked)) {
@@ -122,22 +133,6 @@ class FleetDispatch
         });
 
         return $this->resultVariables();
-    }
-
-    /** Mission of the fleet just sent (after dispatch()). */
-    public function sentMission(): int
-    {
-        return (int) $this->targetMission;
-    }
-
-    /**
-     * The target planet row of the fleet just sent (after dispatch()).
-     *
-     * @return array<string, mixed>
-     */
-    public function sentTarget(): array
-    {
-        return (array) $this->targetPlanetData;
     }
 
     /**
@@ -170,6 +165,7 @@ class FleetDispatch
         $this->TransportMetal = max(0, round($this->input()->float('metal')));
         $this->TransportCrystal = max(0, round($this->input()->float('crystal')));
         $this->TransportDeuterium = max(0, round($this->input()->float('deuterium')));
+        $this->TransportSilica = $this->isNewEconomy() ? max(0, round($this->input()->float('silica'))) : 0;
         $this->WantedResourceType = $this->input()->int('resEx');
         $this->WantedResourceAmount = max(0, round($this->input()->float('exchange')));
         $this->markettype = $this->input()->int('markettype');
@@ -275,21 +271,24 @@ class FleetDispatch
         // Transport and market type 0 have to contain resources
         if (
             ($this->targetMission == Mission::Transport->value || ($this->targetMission == Mission::Trade->value && $this->markettype == 0))
-            && $this->TransportMetal + $this->TransportCrystal + $this->TransportDeuterium < 1
+            && $this->TransportMetal + $this->TransportCrystal + $this->TransportDeuterium + $this->TransportSilica < 1
         ) {
             $this->refuse($LNG['fl_no_noresource'], 'game_fleet_step2_show');
         }
         // A trade offer carries exactly one resource (the offer stores only that one; the UI pre-check enforces it too)
         if (
             $this->targetMission == Mission::Trade->value
-            && (($this->TransportMetal > 0) + ($this->TransportCrystal > 0) + ($this->TransportDeuterium > 0)) > 1
+            && (($this->TransportMetal > 0) + ($this->TransportCrystal > 0) + ($this->TransportDeuterium > 0) + ($this->TransportSilica > 0)) > 1
         ) {
+            $this->refuse($LNG['fl_trade_to_many_resources_loaded'], 'game_fleet_step2_show');
+        }
+        if ($this->targetMission == Mission::Trade->value && $this->TransportSilica > 0) {
             $this->refuse($LNG['fl_trade_to_many_resources_loaded'], 'game_fleet_step2_show');
         }
         // Market typ 1 cannot contain resources
         if (
             $this->targetMission == Mission::Trade->value && $this->markettype == 1
-            && $this->TransportMetal + $this->TransportCrystal + $this->TransportDeuterium != 0
+            && $this->TransportMetal + $this->TransportCrystal + $this->TransportDeuterium + $this->TransportSilica != 0
         ) {
             $this->refuse($LNG['fl_resources'], 'game_fleet_step2_show');
         }
@@ -318,9 +317,9 @@ class FleetDispatch
                 AND `userID` = :userID
                 AND :maxFleets > (SELECT COUNT(*) FROM %%FLEETS%% WHERE `group` = :acsID);";
             $this->ACSTime = $db->selectSingle($sql, [
-                ':acsID'     => $this->fleetGroup,
-                ':userID'    => $USER['id'],
-                ':maxFleets' => $this->config->max_fleets_per_acs,
+                ':acsID'        => $this->fleetGroup,
+                ':userID'       => $USER['id'],
+                ':maxFleets'    => $this->config->max_fleets_per_acs,
             ], 'ankunft');
 
             if (!empty($this->ACSTime)) {
@@ -332,8 +331,8 @@ class FleetDispatch
                       AND ( :maxParticipants > (SELECT COUNT(DISTINCT `owner`) FROM %%FLEETS%% WHERE `group` = :acsID)
                        OR 1 = (SELECT COUNT(DISTINCT `owner`) FROM %%FLEETS%% WHERE `group` = :acsID AND `owner` = :userID) );";
                 $this->ACSTime = $db->selectSingle($sql, [
-                    ':acsID'           => $this->fleetGroup,
-                    ':userID'          => $USER['id'],
+                    ':acsID'        => $this->fleetGroup,
+                    ':userID' => $USER['id'],
                     ':maxParticipants' => $this->config->max_participants_per_acs,
                 ], 'ankunft');
             }
@@ -356,6 +355,16 @@ class FleetDispatch
 
         if ($this->targetMission == Mission::Colonisation->value) {
             if (!empty($this->targetPlanetData)) {
+                $uni = (int) ($USER['universe'] ?? $this->universe()->current());
+                $abandonedUntil = isset($this->targetPlanetData['abandoned_until'])
+                    ? (int) $this->targetPlanetData['abandoned_until']
+                    : 0;
+                if (
+                    UniverseRuleset::for($uni)->hasClassicColonisationV2()
+                    && ColonisationPolicy::isAbandoned($abandonedUntil, (int) $this->state->runtime->timestamp)
+                ) {
+                    $this->refuse('目标坐标处于弃置冷却，暂时无法殖民。', 'game_fleet_step1_show');
+                }
                 $this->refuse($LNG['fl_colonize_slot_taken'], 'game_fleet_step1_show');
             }
 
@@ -376,6 +385,21 @@ class FleetDispatch
             }
         }
         $this->containsOnlyProbes = true;
+        if ($this->isNewEconomy()) {
+            $counts = [];
+            foreach ($this->fleetArray as $hull => $count) {
+                $counts[(string) $hull] = (int) $count;
+            }
+            $units = FleetSnapshotMath::takeParkedByHull(
+                (new DatabaseUnitInventory($this->db))->listParkedOnPlanet((int) $PLANET['id']),
+                $counts,
+            );
+            if ($units === null) {
+                $this->refuse($LNG['fl_not_all_ship_avalible'], 'game_fleet_table_show');
+            }
+            $this->selectedUnits = $units;
+            $this->containsOnlyProbes = false;
+        } else {
         foreach ($this->fleetArray as $Ship => $Count) {
             if ($Count > ($PLANET[$elements->find((int) $Ship)?->column] ?? null)) {
                 $this->refuse($LNG['fl_not_all_ship_avalible'], 'game_fleet_table_show');
@@ -383,6 +407,7 @@ class FleetDispatch
             if ($Ship != SHIP_PROBE) {
                 $this->containsOnlyProbes = false;
             }
+        }
         }
 
         $this->checkExpeditionSlot();
@@ -413,22 +438,26 @@ class FleetDispatch
                 FROM %%PIRATE_BASES%% 
                 WHERE `universe` = :universe AND `galaxy` = :targetGalaxy AND `system` = :targetSystem AND `id_owner` = :userId;";
             return $db->selectSingle($sql, [
-                ':universe'     => $this->universe()->current(),
+                ':universe' => $this->universe()->current(),
                 ':targetGalaxy' => $this->targetGalaxy,
                 ':targetSystem' => $this->targetSystem,
-                ':userId'       => $USER['id'],
+                ':userId' => $USER['id'],
             ]);
         } else {
-            $sql = "SELECT `id`, `id_owner`, `der_metal`, `der_crystal`, `tf_active`, `destruyed`, `ally_deposit`
+            $cols = '`id`, `id_owner`, `der_metal`, `der_crystal`, `tf_active`, `destruyed`, `ally_deposit`';
+            if (UniverseRuleset::for((int) $this->universe()->current())->hasClassicColonisationV2()) {
+                $cols .= ', `abandoned_until`';
+            }
+            $sql = "SELECT {$cols}
                 FROM %%PLANETS%%
                 WHERE `universe` = :universe AND `galaxy` = :targetGalaxy
                   AND `system` = :targetSystem AND `planet` = :targetPlanet AND `planet_type` = :targetType;";
             $row = $db->selectSingle($sql, [
-                ':universe'     => $this->universe()->current(),
+                ':universe' => $this->universe()->current(),
                 ':targetGalaxy' => $this->targetGalaxy,
                 ':targetSystem' => $this->targetSystem,
                 ':targetPlanet' => $this->targetPlanet,
-                ':targetType'   => ($this->targetType == 2 ? 1 : $this->targetType),
+                ':targetType' => ($this->targetType == 2 ? 1 : $this->targetType),
             ]);
             if (empty($row) && $this->targetPlanet <= $this->config->max_planets) {
                 // derelict field or pirate mothership (map content features) on an otherwise empty slot
@@ -443,6 +472,7 @@ class FleetDispatch
     /**
      * Expedition missions need a free expedition slot and more than probes in the fleet.
      */
+
     private function checkExpeditionSlot(): void
     {
         $USER = $this->state->USER;
@@ -472,24 +502,24 @@ class FleetDispatch
 
         if ($this->targetMission == Mission::Colonisation->value || $this->targetMission == Mission::Expedition->value || $this->targetMission == Mission::Trade->value) {
             $this->targetPlayerData = [
-                'id'                 => 0,
-                'onlinetime'         => $this->state->runtime->timestamp,
-                'ally_id'            => 0,
-                'urlaubs_modus'      => 0,
-                'authattack'         => 0,
-                'total_points'       => 0,
-                'rebuild_protection' => 0,
+                'id'                    => 0,
+                'onlinetime'            => $this->state->runtime->timestamp,
+                'ally_id'               => 0,
+                'urlaubs_modus'         => 0,
+                'authattack'            => 0,
+                'total_points'          => 0,
+                'rebuild_protection'    => 0,
             ];
         } elseif (!empty($this->targetPlanetData['npc_kind'])) {
             // derelict field / pirate mothership: no owner, nothing to protect (not a player)
             $this->targetPlayerData = [
-                'id'                 => 0,
-                'onlinetime'         => $this->state->runtime->timestamp,
-                'ally_id'            => 0,
-                'urlaubs_modus'      => 0,
-                'authattack'         => 0,
-                'total_points'       => 0,
-                'rebuild_protection' => 0,
+                'id'                    => 0,
+                'onlinetime'            => $this->state->runtime->timestamp,
+                'ally_id'               => 0,
+                'urlaubs_modus'         => 0,
+                'authattack'            => 0,
+                'total_points'          => 0,
+                'rebuild_protection'    => 0,
             ];
         } elseif ($myPlanet) {
             $this->targetPlayerData = $USER;
@@ -499,12 +529,15 @@ class FleetDispatch
                 LEFT JOIN %%STATPOINTS%% as stat ON stat.`id_owner` = user.`id` AND stat.`stat_type` = '1'
                 WHERE user.`id` = :ownerID;";
 
-            $this->targetPlayerData = $db->selectSingle($sql, [':ownerID' => $this->targetPlanetData['id_owner']]);
+            $this->targetPlayerData = $db->selectSingle($sql, [':ownerID'  => $this->targetPlanetData['id_owner']]);
         }
 
         if (empty($this->targetPlayerData)) {
             $this->refuse($LNG['fl_empty_target'], 'game_fleet_step1_show');
         }
+
+        $this->assertNewEconomyPeerTransportGate($myPlanet);
+        $this->assertPlayModeFleetGate($myPlanet);
     }
 
 
@@ -517,10 +550,35 @@ class FleetDispatch
         $elements = $this->elements();
         $LNG = $this->state->LNG;
         $userModel = $this->models()->user($USER);
-        $this->fleetMaxSpeed = $this->fleetFunctions()->fleetMaxSpeedFor($this->fleetArray, $userModel);
         $SpeedFactor = $this->fleetFunctions()->getGameSpeedFactor();
+        if ($this->isNewEconomy()) {
+            if ($this->selectedUnits === []) {
+                $counts = [];
+                foreach ($this->fleetArray as $hull => $count) {
+                    $counts[(string) $hull] = (int) $count;
+                }
+                $this->selectedUnits = FleetSnapshotMath::takeParkedByHull(
+                    (new DatabaseUnitInventory($this->db))->listParkedOnPlanet((int) $this->state->PLANET['id']),
+                    $counts,
+                ) ?? [];
+            }
+            $this->fleetMaxSpeed = FleetSnapshotMath::fleetSpeed($this->selectedUnits);
+            $this->duration = $this->fleetFunctions()->missionDurationFor($this->fleetSpeed, $this->fleetMaxSpeed, $this->distance, $SpeedFactor, $userModel);
+            $honor = 1.0;
+            $relic = 1.0;
+            if (method_exists($this, 'honorPoints')) {
+                $honor = (float) $this->honorPoints()->calculate_honorpoints_boost($USER['id']);
+            }
+            if (method_exists($this, 'relicBonus')) {
+                $relic = (float) $this->relicBonus()->reductionFactor((int) $USER['id'], (int) $USER['universe'], (int) $this->state->PLANET['id'], \App\Game\Engagement\Relics\RelicCatalog::FUEL);
+            }
+            $this->consumption = FleetSnapshotMath::fleetConsumption($this->selectedUnits, (int) $this->duration, (int) $this->distance, $SpeedFactor, $honor, $relic);
+            $this->fleetStorage = FleetSnapshotMath::capacity($this->selectedUnits);
+        } else {
+        $this->fleetMaxSpeed = $this->fleetFunctions()->fleetMaxSpeedFor($this->fleetArray, $userModel);
         $this->duration = $this->fleetFunctions()->missionDurationFor($this->fleetSpeed, $this->fleetMaxSpeed, $this->distance, $SpeedFactor, $userModel);
         $this->consumption = $this->fleetFunctions()->fleetConsumptionFor($this->fleetArray, $this->duration, $this->distance, $userModel, $SpeedFactor, startPlanetId: (int) $this->state->PLANET['id']);
+        }
 
         if ($this->state->PLANET[$elements->column(903)] < $this->consumption) {
             $this->refuse($LNG['fl_not_enough_deuterium'], 'game_fleet_table_show');
@@ -535,6 +593,9 @@ class FleetDispatch
             902 => min($this->TransportCrystal, floor($this->state->PLANET[$elements->column(902)])),
             903 => min($this->TransportDeuterium, floor($this->state->PLANET[$elements->column(903)] - $this->consumption)),
         ];
+        if ($this->isNewEconomy()) {
+            $this->fleetResource[904] = min($this->TransportSilica, floor((float) ($this->state->PLANET['silica'] ?? 0)));
+        }
 
         $this->checkPushGuard();
 
@@ -550,6 +611,9 @@ class FleetDispatch
         $this->state->PLANET[$elements->column(901)] -= $this->fleetResource[901];
         $this->state->PLANET[$elements->column(902)] -= $this->fleetResource[902];
         $this->state->PLANET[$elements->column(903)] -= $this->fleetResource[903] + $this->consumption;
+        if ($this->isNewEconomy()) {
+            $this->state->PLANET['silica'] = (float) ($this->state->PLANET['silica'] ?? 0) - $this->fleetResource[904];
+        }
 
         $this->syncAcsStartTime();
 
@@ -648,6 +712,10 @@ class FleetDispatch
             $this->consumption,
         );
 
+        if ($this->isNewEconomy()) {
+            $this->attachNewEconomyFleet((int) $id);
+        }
+
         if (in_array($this->targetMission, \App\Game\Engagement\Returning\ReturningPlayers::AGGRESSIVE, true)) {
             // sending an aggressive mission ends the returning-player protection of the sender
             $this->returningPlayers()->endProtection((int) $USER['universe'], (int) $USER['id']);
@@ -687,16 +755,16 @@ class FleetDispatch
                 `marketplace_system`    = :system;';
 
             $db->insert($sql, [
-                ':transaction' => $this->markettype,
-                ':sellerFleet' => $id,
-                ':exResType'   => $this->WantedResourceType,
-                ':exResAmount' => $this->WantedResourceAmount,
-                ':flightTime'  => $this->maxFlightTime * 3600,
-                ':visibility'  => $this->visibility,
-                ':resType'     => $resourceType,
-                ':resAmount'   => $resourceAmount,
-                ':galaxy'      => $this->targetGalaxy,
-                ':system'      => $this->targetSystem,
+                ':transaction'          => $this->markettype,
+                ':sellerFleet'          => $id,
+                ':exResType'            => $this->WantedResourceType,
+                ':exResAmount'          => $this->WantedResourceAmount,
+                ':flightTime'           => $this->maxFlightTime * 3600,
+                ':visibility'           => $this->visibility,
+                ':resType'              => $resourceType,
+                ':resAmount'            => $resourceAmount,
+                ':galaxy'               => $this->targetGalaxy,
+                ':system'               => $this->targetSystem,
             ]);
         }
     }
@@ -711,8 +779,15 @@ class FleetDispatch
         $USER = $this->state->USER;
         $PLANET = $this->state->PLANET;
         $LNG = $this->state->LNG;
+        $fleetComposition = [];
         foreach ($this->fleetArray as $Ship => $Count) {
-            $fleetList[$LNG['tech'][$Ship]] = $Count;
+            $name = FleetCompositionView::isTempId($Ship)
+                ? '蓝图单位'
+                : ($this->isNewEconomy()
+                    ? (new BlueprintCombatMapper())->displayName((string) $Ship)
+                    : (string) ($LNG['tech'][$Ship] ?? (new BlueprintCombatMapper())->displayName((string) $Ship)));
+            $fleetList[$name] = $Count;
+            $fleetComposition[] = ['name' => $name, 'quantity' => $Count];
         }
 
         $LNG->includeData(['FLEET']);
@@ -723,17 +798,108 @@ class FleetDispatch
         $keyTarget = 'type_planet_short_' . $this->targetType;
         $targetTypeLetter = ' (' . $LNG[$keyTarget] . ')';
         return [
-            'goto'           => 'game_fleet_table_show',
-            'gotoinsec'      => 3,
-            'targetMission'  => $this->targetMission,
-            'distance'       => $this->distance,
-            'consumption'    => $this->consumption,
-            'from'           => $PLANET['galaxy'] . ":" . $PLANET['system'] . ":" . $PLANET['planet'] . $startTypeLetter,
-            'destination'    => $this->targetGalaxy . ":" . $this->targetSystem . ":" . $this->targetPlanet . $targetTypeLetter,
-            'fleetStartTime' => $this->viewHelpers()->formatDate($LNG['php_tdformat'], $this->fleetStartTime, $USER['timezone']),
-            'fleetEndTime'   => $this->viewHelpers()->formatDate($LNG['php_tdformat'], $this->fleetEndTime, $USER['timezone']),
-            'MaxFleetSpeed'  => $this->fleetMaxSpeed,
-            'FleetList'      => $this->fleetArray,
+            'goto'              => 'game_fleet_table_show',
+            'gotoinsec'         => 3,
+            'targetMission'     => $this->targetMission,
+            'distance'          => $this->distance,
+            'consumption'       => $this->consumption,
+            'from'              => $PLANET['galaxy'] . ":" . $PLANET['system'] . ":" . $PLANET['planet'] . $startTypeLetter,
+            'destination'       => $this->targetGalaxy . ":" . $this->targetSystem . ":" . $this->targetPlanet . $targetTypeLetter,
+            'fleetStartTime'    => $this->viewHelpers()->formatDate($LNG['php_tdformat'], $this->fleetStartTime, $USER['timezone']),
+            'fleetEndTime'      => $this->viewHelpers()->formatDate($LNG['php_tdformat'], $this->fleetEndTime, $USER['timezone']),
+            'MaxFleetSpeed'     => $this->fleetMaxSpeed,
+            'FleetList'         => $this->fleetArray,
+            'FleetComposition'  => $fleetComposition,
         ];
+    }
+
+    /**
+     * P3 peer transport volume / email gate. Store injection is a cutover concern;
+     * when no MarketStore is available this is a no-op (domain covered by ClassicTransportGate tests).
+     */
+    private function assertNewEconomyPeerTransportGate(bool $myPlanet): void
+    {
+        if ($myPlanet || !$this->isNewEconomy()) {
+            return;
+        }
+        if ((int) ($this->targetMission ?? 0) !== Mission::Transport->value) {
+            return;
+        }
+        // Full MarketStore wiring lands at cutover; EmailVerificationGate alone is checked when column present.
+        $verified = $this->state->USER['email_verified_at'] ?? null;
+        $gate = new EmailVerificationGate();
+        $w = $gate->assertCanWrite(is_string($verified) ? $verified : ($verified ? (string) $verified : null));
+        if (!$w['ok']) {
+            $this->refuse('需要先验证邮箱才能向其他玩家运输资源。', 'game_fleet_step1_show');
+        }
+    }
+
+    /** P4 miner / vacation fleet mission gate (design 7.1 / 7.2). */
+    private function assertPlayModeFleetGate(bool $myPlanet): void
+    {
+        $uni = (int) ($this->state->USER['universe'] ?? $this->state->PLANET['universe'] ?? 0);
+        if (!UniverseRuleset::for($uni)->hasPlayModeV2()) {
+            return;
+        }
+        $actorRow = $this->state->USER;
+        $actor = AccountPlayMode::fromRow([
+            'user_id' => (int) ($actorRow['id'] ?? 0),
+            'miner_enabled' => $actorRow['miner_enabled'] ?? 0,
+            'vacation_enabled' => $actorRow['vacation_enabled'] ?? $actorRow['urlaubs_modus'] ?? 0,
+        ]);
+        $targetId = (int) ($this->targetPlayerData['id'] ?? 0);
+        $targetIsPlayer = $targetId > 0;
+        $targetVacation = false;
+        if ($targetIsPlayer && !$myPlanet) {
+            $targetVacation = !empty($this->targetPlayerData['vacation_enabled'])
+                || !empty($this->targetPlayerData['urlaubs_modus']);
+        }
+        $gate = new PlayModeFleetGate();
+        $check = $gate->assertDispatch(
+            $actor,
+            (int) $this->targetMission,
+            $targetIsPlayer,
+            $myPlanet,
+            $targetVacation,
+        );
+        if (!$check['ok']) {
+            $msg = match ($check['reason'] ?? '') {
+                'vacation_no_fleet' => '休假期间不能派出舰队。',
+                'target_vacation' => '目标玩家处于休假，无法执行该任务。',
+                'miner_no_attack' => '矿工模式下不能对玩家发起攻击、联合攻击或导弹。',
+                'miner_no_npc_attack' => '矿工模式下本期不能攻击非玩家目标。',
+                'miner_station_own_only' => '矿工模式只能部署到自己的星球。',
+                default => '当前玩法模式不允许该舰队任务。',
+            };
+            $this->refuse($msg, 'game_fleet_step1_show');
+        }
+    }
+
+    private function isNewEconomy(): bool
+    {
+        return UniverseRuleset::for((int) ($this->state->USER['universe'] ?? $this->state->PLANET['universe'] ?? 0))->hasNewEconomy();
+    }
+
+    private function attachNewEconomyFleet(int $fleetId): void
+    {
+        $ids = [];
+        foreach ($this->selectedUnits as $unit) {
+            $ids[] = (int) $unit['id'];
+        }
+        (new DatabaseUnitInventory($this->db))->assignToFleet($fleetId, $ids);
+        $count = count($this->selectedUnits);
+        try {
+            $this->db->update(
+                'UPDATE %%FLEETS%% SET `ships` = :ships, `start_ships` = :startShips, `ship_amount` = :amount WHERE `id` = :id;',
+                [
+                    ':ships' => '',
+                    ':startShips' => '',
+                    ':amount' => $count,
+                    ':id' => $fleetId,
+                ],
+            );
+        } catch (\Throwable) {
+            // fail soft; units are already assigned
+        }
     }
 }

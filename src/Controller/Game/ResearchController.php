@@ -48,9 +48,9 @@ class ResearchController extends AbstractGameController
     {
         $USER = $this->state->USER;
         $db = $this->db;
-        $sql = "SELECT * FROM %%PLANETS%% WHERE id_owner = :owner AND destruyed = 0 FOR UPDATE;";
-        $planets = $db->select($sql, [
-            ':owner' => $USER['id'],
+        $sql    = "SELECT * FROM %%PLANETS%% WHERE id_owner = :owner AND destruyed = 0 FOR UPDATE;";
+        $planets    = $db->select($sql, [
+            ':owner'    => $USER['id'],
         ]);
 
         foreach ($planets as $planet) {
@@ -58,7 +58,7 @@ class ResearchController extends AbstractGameController
                 continue;
             }
 
-            $CurrentQueue = StoredData::decode($planet['b_building_id']);
+            $CurrentQueue       = StoredData::decode($planet['b_building_id']);
             foreach ($CurrentQueue as $ListIDArray) {
                 if ($ListIDArray[self::QUEUE_ELEMENT_ID] == university || $ListIDArray[self::QUEUE_ELEMENT_ID] == RESEARCH_LABORATORY) {
                     return false;
@@ -75,7 +75,7 @@ class ResearchController extends AbstractGameController
     private function cancelResearchFromQueue(): bool
     {
 
-        $CurrentQueue = !empty($this->state->USER['b_tech_queue']) ? StoredData::decode($this->state->USER['b_tech_queue']) : [];
+        $CurrentQueue  = !empty($this->state->USER['b_tech_queue']) ? StoredData::decode($this->state->USER['b_tech_queue']) : [];
         if (empty($CurrentQueue) || empty($this->state->USER['b_tech'])) {
             $this->clearResearchState();
 
@@ -105,9 +105,9 @@ class ResearchController extends AbstractGameController
             $this->ecoObj->addResources($this->state->USER['b_tech_planet'], $costResources);
         }
 
-        $this->state->USER['b_tech_id'] = 0;
-        $this->state->USER['b_tech'] = 0;
-        $this->state->USER['b_tech_planet'] = 0;
+        $this->state->USER['b_tech_id']          = 0;
+        $this->state->USER['b_tech']             = 0;
+        $this->state->USER['b_tech_planet']      = 0;
 
         array_shift($CurrentQueue);
 
@@ -123,10 +123,10 @@ class ResearchController extends AbstractGameController
     /** Resets the research queue and the running research of the user. */
     private function clearResearchState(): void
     {
-        $this->state->USER['b_tech_queue'] = '';
-        $this->state->USER['b_tech_planet'] = 0;
-        $this->state->USER['b_tech_id'] = 0;
-        $this->state->USER['b_tech'] = 0;
+        $this->state->USER['b_tech_queue']   = '';
+        $this->state->USER['b_tech_planet']  = 0;
+        $this->state->USER['b_tech_id']      = 0;
+        $this->state->USER['b_tech']         = 0;
     }
 
     /**
@@ -140,8 +140,8 @@ class ResearchController extends AbstractGameController
     private function restartQueueAfterCancel(array $CurrentQueue, int $elementId): void
     {
         $db = $this->db;
-        $BuildEndTime = $this->state->runtime->timestamp;
-        $NewCurrentQueue = [];
+        $BuildEndTime       = $this->state->runtime->timestamp;
+        $NewCurrentQueue    = [];
         $saveRessources = false; // save resources if one of the new techs is on the current planet
         foreach ($CurrentQueue as $ListIDArray) {
             if ($elementId == $ListIDArray[self::QUEUE_ELEMENT_ID] || empty($ListIDArray[self::QUEUE_ELEMENT_ID])) {
@@ -161,7 +161,7 @@ class ResearchController extends AbstractGameController
                 $saveRessources = true;
             }
 
-            $CPLANET[$this->elements()->column(RESEARCH_LABORATORY) . '_inter'] = $this->ecoObj->getNetworkLevel($this->state->USER, $CPLANET);
+            $CPLANET[$this->elements()->column(RESEARCH_LABORATORY) . '_inter']    = $this->ecoObj->getNetworkLevel($this->state->USER, $CPLANET);
             $BuildEndTime += $this->buildFunctions()->getBuildingTime(
                 $this->state->USER,
                 $CPLANET,
@@ -175,14 +175,14 @@ class ResearchController extends AbstractGameController
         }
 
         if (!empty($NewCurrentQueue)) {
-            $this->state->USER['b_tech'] = $this->state->runtime->timestamp;
-            $this->state->USER['b_tech_queue'] = StoredData::encode($NewCurrentQueue);
+            $this->state->USER['b_tech']             = $this->state->runtime->timestamp;
+            $this->state->USER['b_tech_queue']       = StoredData::encode($NewCurrentQueue);
             $this->ecoObj->setData($this->state->USER, $this->state->PLANET);
             $this->ecoObj->SetNextQueueTechOnTop($saveRessources);
             [$this->state->USER, $this->state->PLANET] = $this->ecoObj->getData();
         } else {
-            $this->state->USER['b_tech'] = 0;
-            $this->state->USER['b_tech_queue'] = '';
+            $this->state->USER['b_tech']         = 0;
+            $this->state->USER['b_tech_queue']   = '';
         }
     }
 
@@ -191,12 +191,12 @@ class ResearchController extends AbstractGameController
      */
     private function removeResearchFromQueue(int $QueueID): bool
     {
-        $CurrentQueue = !empty($this->state->USER['b_tech_queue']) ? StoredData::decode($this->state->USER['b_tech_queue']) : [];
+        $CurrentQueue  = !empty($this->state->USER['b_tech_queue']) ? StoredData::decode($this->state->USER['b_tech_queue']) : [];
         if ($QueueID <= 1 || empty($CurrentQueue)) {
             return false;
         }
 
-        $ActualCount = count($CurrentQueue);
+        $ActualCount   = count($CurrentQueue);
         if ($ActualCount <= 1 || !isset($CurrentQueue[$QueueID - 2])) {
             // Stale request: never cancel the running research by accident
             return false;
@@ -207,8 +207,8 @@ class ResearchController extends AbstractGameController
         }
 
         // Later levels of the removed element depend on it and are dropped too
-        $elementId = $CurrentQueue[$QueueID - 1][self::QUEUE_ELEMENT_ID];
-        $BuildEndTime = $CurrentQueue[$QueueID - 2][self::QUEUE_BUILD_END_TIME];
+        $elementId      = $CurrentQueue[$QueueID - 1][self::QUEUE_ELEMENT_ID];
+        $BuildEndTime   = $CurrentQueue[$QueueID - 2][self::QUEUE_BUILD_END_TIME];
         unset($CurrentQueue[$QueueID - 1]);
         $NewCurrentQueue = [];
         foreach ($CurrentQueue as $ID => $ListIDArray) {
@@ -232,41 +232,6 @@ class ResearchController extends AbstractGameController
         } else {
             $this->state->USER['b_tech_queue'] = "";
         }
-
-        return true;
-    }
-
-    /**
-     * Moves a waiting research queue entry at 1-based position $QueueID up (-1) or down (+1) by swapping it with its
-     * neighbor. Never touches slot 0 (actively researching), skips the swap when both entries are the same technology
-     * element so levels stay ascending, and recalculates end timestamps for all waiting entries.
-     */
-    private function moveResearchInQueue(int $QueueID, int $direction): bool
-    {
-        if (empty($this->state->USER['b_tech_queue'])) {
-            return false;
-        }
-
-        $queue = StoredData::decode($this->state->USER['b_tech_queue']);
-        $index = $QueueID - 1;
-        $target = $index + $direction;
-        if ($index < 1 || $target < 1 || !isset($queue[$index], $queue[$target])) {
-            return false;
-        }
-
-        if ((int) $queue[$index][self::QUEUE_ELEMENT_ID] === (int) $queue[$target][self::QUEUE_ELEMENT_ID]) {
-            return false;
-        }
-
-        [$queue[$index], $queue[$target]] = [$queue[$target], $queue[$index]];
-
-        $endTime = $queue[0][self::QUEUE_BUILD_END_TIME];
-        for ($i = 1, $max = count($queue); $i < $max; $i++) {
-            $endTime += $queue[$i][self::QUEUE_ELEMENT_TIME];
-            $queue[$i][self::QUEUE_BUILD_END_TIME] = $endTime;
-        }
-
-        $this->state->USER['b_tech_queue'] = StoredData::encode($queue);
 
         return true;
     }
@@ -322,13 +287,13 @@ class ResearchController extends AbstractGameController
             return false;
         }
 
-        $CurrentQueue = !empty($this->state->USER['b_tech_queue']) ? StoredData::decode($this->state->USER['b_tech_queue']) : [];
+        $CurrentQueue       = !empty($this->state->USER['b_tech_queue']) ? StoredData::decode($this->state->USER['b_tech_queue']) : [];
 
         if (!empty($CurrentQueue)) {
-            $ActualCount = count($CurrentQueue);
+            $ActualCount    = count($CurrentQueue);
         } else {
-            $CurrentQueue = [];
-            $ActualCount = 0;
+            $CurrentQueue   = [];
+            $ActualCount    = 0;
         }
 
         if ($this->configs->get()->max_elements_tech != 0 && $this->configs->get()->max_elements_tech <= $ActualCount) {
@@ -349,7 +314,7 @@ class ResearchController extends AbstractGameController
             );
         }
 
-        $BuildLevel = $this->state->USER[$this->elements()->column($elementId)] + 1;
+        $BuildLevel                 = $this->state->USER[$this->elements()->column($elementId)] + 1;
         if ($ActualCount == 0) {
             return $this->startResearch($elementId, $BuildLevel);
         }
@@ -369,7 +334,7 @@ class ResearchController extends AbstractGameController
             return false;
         }
 
-        $costResources = $this->buildFunctions()->getElementPrice($this->state->USER, $this->state->PLANET, $elementId, false, $BuildLevel);
+        $costResources      = $this->buildFunctions()->getElementPrice($this->state->USER, $this->state->PLANET, $elementId, false, $BuildLevel);
 
         if (!$this->buildFunctions()->isElementBuyable($this->state->USER, $this->state->PLANET, $elementId, $costResources)) {
             $this->rejection = 'bd_remaining';
@@ -379,8 +344,8 @@ class ResearchController extends AbstractGameController
 
         $this->ecoObj->removeResources($this->state->PLANET['id'], $costResources, $this->state->PLANET);
 
-        $elementTime = $this->buildFunctions()->getBuildingTime($this->state->USER, $this->state->PLANET, $elementId, $costResources);
-        $BuildEndTime = $this->state->runtime->timestamp + $elementTime;
+        $elementTime                = $this->buildFunctions()->getBuildingTime($this->state->USER, $this->state->PLANET, $elementId, $costResources);
+        $BuildEndTime               = $this->state->runtime->timestamp + $elementTime;
 
         $this->state->USER['b_tech_queue'] = StoredData::encode([[$elementId, $BuildLevel, $elementTime, $BuildEndTime, $this->state->PLANET['id'], $costResources]]);
         $this->state->USER['b_tech'] = $BuildEndTime;
@@ -409,7 +374,7 @@ class ResearchController extends AbstractGameController
             $addLevel++;
         }
 
-        $BuildLevel += $addLevel;
+        $BuildLevel                 += $addLevel;
 
         if ($this->elements()->get($elementId)->maxLevel < $BuildLevel) {
             $this->rejection = 'bd_maxlevel';
@@ -436,14 +401,14 @@ class ResearchController extends AbstractGameController
         $LNG = $this->state->LNG;
         $PLANET = $this->state->PLANET;
         $USER = $this->state->USER;
-        $scriptData = [];
-        $quickinfo = [];
+        $scriptData     = [];
+        $quickinfo      = [];
 
         if ($USER['b_tech'] == 0) {
             return ['queue' => $scriptData, 'quickinfo' => $quickinfo];
         }
 
-        $CurrentQueue = !empty($USER['b_tech_queue']) ? StoredData::decode($USER['b_tech_queue']) : [];
+        $CurrentQueue   = !empty($USER['b_tech_queue']) ? StoredData::decode($USER['b_tech_queue']) : [];
 
         foreach ($CurrentQueue as $BuildArray) {
             if ($BuildArray[self::QUEUE_BUILD_END_TIME] < $this->state->runtime->timestamp && !$USER['urlaubs_modus']) {
@@ -452,21 +417,21 @@ class ResearchController extends AbstractGameController
 
             $PlanetName = '';
 
-            $quickinfo[$BuildArray[self::QUEUE_ELEMENT_ID]] = $BuildArray[self::QUEUE_LEVEL];
+            $quickinfo[$BuildArray[self::QUEUE_ELEMENT_ID]]  = $BuildArray[self::QUEUE_LEVEL];
 
             if ($BuildArray[self::QUEUE_PLANET_ID] != $PLANET['id']) {
-                $PlanetName = $USER['PLANETS'][$BuildArray[self::QUEUE_PLANET_ID]]['name'];
+                $PlanetName     = $USER['PLANETS'][$BuildArray[self::QUEUE_PLANET_ID]]['name'];
             }
 
             $scriptData[] = [
-                'element'  => $BuildArray[self::QUEUE_ELEMENT_ID],
-                'level'    => $BuildArray[self::QUEUE_LEVEL],
-                'time'     => $BuildArray[self::QUEUE_ELEMENT_TIME],
-                'resttime' => $USER['urlaubs_modus'] ? ($BuildArray[self::QUEUE_BUILD_END_TIME] - $USER['urlaubs_start']) : ($BuildArray[self::QUEUE_BUILD_END_TIME] - $this->state->runtime->timestamp),
-                'destroy'  => false,
-                'endtime'  => $this->viewHelpers()->formatDate('U', $BuildArray[self::QUEUE_BUILD_END_TIME], $USER['timezone']),
-                'display'  => $this->viewHelpers()->formatDate($LNG['php_tdformat'], $BuildArray[self::QUEUE_BUILD_END_TIME], $USER['timezone']),
-                'planet'   => $PlanetName,
+                'element'   => $BuildArray[self::QUEUE_ELEMENT_ID],
+                'level'     => $BuildArray[self::QUEUE_LEVEL],
+                'time'      => $BuildArray[self::QUEUE_ELEMENT_TIME],
+                'resttime'  => $USER['urlaubs_modus'] ? ($BuildArray[self::QUEUE_BUILD_END_TIME] - $USER['urlaubs_start']) : ($BuildArray[self::QUEUE_BUILD_END_TIME] - $this->state->runtime->timestamp),
+                'destroy'   => false,
+                'endtime'   => $this->viewHelpers()->formatDate('U', $BuildArray[self::QUEUE_BUILD_END_TIME], $USER['timezone']),
+                'display'   => $this->viewHelpers()->formatDate($LNG['php_tdformat'], $BuildArray[self::QUEUE_BUILD_END_TIME], $USER['timezone']),
+                'planet'    => $PlanetName,
             ];
         }
 
@@ -484,7 +449,7 @@ class ResearchController extends AbstractGameController
         }
         $this->db->update(
             'UPDATE %%PLANETS%% SET watch_id = :watch_id WHERE id = :planetId;',
-            [':watch_id'    => max(0, $this->input()->int('watch')),
+            [':watch_id' => max(0, $this->input()->int('watch')),
                 ':planetId' => $this->state->PLANET['id'],
             ],
         );
@@ -509,37 +474,6 @@ class ResearchController extends AbstractGameController
     private function hasLab(): bool
     {
         return $this->state->PLANET[$this->elements()->column(RESEARCH_LABORATORY)] != 0;
-    }
-
-    /**
-     * The player's planet with the highest research lab level (preferring the current planet on ties),
-     * or null when no planet has a research lab.
-     *
-     * @return array{id: int, name: string, level: int}|null
-     */
-    private function bestLabPlanet(): ?array
-    {
-        $labCol = $this->elements()->column(RESEARCH_LABORATORY);
-        $row = $this->db->selectSingle(
-            'SELECT id, name, `' . $labCol . '` AS lab_level FROM %%PLANETS%%
-             WHERE id_owner = :userId AND destruyed = 0 AND `' . $labCol . '` > 0
-             ORDER BY `' . $labCol . '` DESC, (id = :currentId) DESC, id ASC
-             LIMIT 1;',
-            [
-                ':userId'    => $this->state->USER['id'],
-                ':currentId' => $this->state->PLANET['id'],
-            ],
-        );
-
-        if (empty($row)) {
-            return null;
-        }
-
-        return [
-            'id'    => (int) $row['id'],
-            'name'  => (string) $row['name'],
-            'level' => (int) $row['lab_level'],
-        ];
     }
 
     /**
@@ -575,36 +509,34 @@ class ResearchController extends AbstractGameController
         }
 
         $LNG = $this->state->LNG;
-        $hasLab = $this->hasLab();
-        $catchupFactor = $this->protectionRules()->catchUpFactorFor($this->player());
+        $hasLab         = $this->hasLab();
+        $catchupFactor  = $this->protectionRules()->catchUpFactorFor($this->player());
 
         $this->state->PLANET[$this->elements()->column(RESEARCH_LABORATORY) . '_inter'] = $this->resourceUpdate()->getNetworkLevel($this->state->USER, $this->state->PLANET);
 
-        $bContinue = $this->checkLabSettingsInQueue();
+        $bContinue      = $this->checkLabSettingsInQueue();
 
-        $queueData = $this->getQueueData();
-        $TechQueue = $queueData['queue'];
-        $QueueCount = count($TechQueue);
-        $config = $this->configs->get();
+        $queueData      = $this->getQueueData();
+        $TechQueue      = $queueData['queue'];
+        $QueueCount     = count($TechQueue);
+        $config         = $this->configs->get();
 
         $ResearchList = $this->researchList($queueData, $QueueCount, $catchupFactor, $config);
 
         return $this->render('game/page.research.default.html.twig', [
-            'umode'           => $this->state->USER['urlaubs_modus'],
-            'ResearchList'    => $ResearchList,
-            'IsLabinBuild'    => !$bContinue,
-            'hasLab'          => $hasLab,
-            'currentLabLevel' => (int) $this->state->PLANET[$this->elements()->column(RESEARCH_LABORATORY)],
-            'bestLabPlanet'   => $this->bestLabPlanet(),
-            'IsFullQueue'     => $this->configs->get()->max_elements_tech != 0
+            'umode'         => $this->state->USER['urlaubs_modus'],
+            'ResearchList'  => $ResearchList,
+            'IsLabinBuild'  => !$bContinue,
+            'hasLab'        => $hasLab,
+            'IsFullQueue'   => $this->configs->get()->max_elements_tech != 0
                 && count($TechQueue) >= $this->configs->get()->max_elements_tech,
-            'Queue'        => $TechQueue,
-            'queueSlots'   => max((int) $this->configs->get()->max_elements_tech, count($TechQueue)),
-            'isCatchUp'    => $config->catch_up,
-            'catchUp'      => $LNG->format('sys_catchup', round((1 - $catchupFactor) * 100, 2)),
-            'hide_useless' => $this->state->USER['hide_useless'],
-            'watch'        => $this->state->PLANET['watch_id'],
-            'watchTarget'  => $this->watchTarget(),
+            'Queue'         => $TechQueue,
+            'queueSlots'    => max((int) $this->configs->get()->max_elements_tech, count($TechQueue)),
+            'isCatchUp'     => $config->catch_up,
+            'catchUp'       => $LNG->format('sys_catchup', round((1 - $catchupFactor) * 100, 2)),
+            'hide_useless'  => $this->state->USER['hide_useless'],
+            'watch'         => $this->state->PLANET['watch_id'],
+            'watchTarget' => $this->watchTarget(),
         ]);
     }
 
@@ -628,18 +560,10 @@ class ResearchController extends AbstractGameController
         $validCommand = true;
         switch ($TheCommand) {
             case 'cancel':
-                if ($this->cancelResearchFromQueue()) {
-                    $this->lyra()->react('cancelled');
-                }
+                $this->cancelResearchFromQueue();
                 break;
             case 'remove':
                 $this->removeResearchFromQueue($ListID);
-                break;
-            case 'move_up':
-                $this->moveResearchInQueue($ListID, -1);
-                break;
-            case 'move_down':
-                $this->moveResearchInQueue($ListID, 1);
                 break;
             case 'insert':
                 $this->addResearchToQueue($elementId);
@@ -657,10 +581,7 @@ class ResearchController extends AbstractGameController
 
         // a refused insert says why instead of silently reloading the page
         if ($TheCommand == 'insert' && $this->rejection !== null) {
-            return $this->messageResponse($this->state->LNG[$this->rejection], [[
-                'label' => $this->state->LNG['bd_continue'],
-                'url'   => $this->router->generate('game_research_show'),
-            ]]);
+            return $this->messageResponse($this->state->LNG[$this->rejection], [['label' => $this->state->LNG['bd_continue'], 'url' => $this->router->generate('game_research_show')]]);
         }
 
         return $this->redirectToRoute('game_research_show');
@@ -705,9 +626,9 @@ class ResearchController extends AbstractGameController
         $requirementsList = $accessible ? [] : $this->missingRequirements($elementId);
 
         if (isset($queueData['quickinfo'][$elementId])) {
-            $levelToBuild = $queueData['quickinfo'][$elementId];
+            $levelToBuild   = $queueData['quickinfo'][$elementId];
         } else {
-            $levelToBuild = $this->state->USER[$this->elements()->column($elementId)];
+            $levelToBuild   = $this->state->USER[$this->elements()->column($elementId)];
         }
 
         $costResources = $this->buildFunctions()->elementPriceFor($userModel, $planetModel, $elementId, false, $levelToBuild + 1);
@@ -725,21 +646,21 @@ class ResearchController extends AbstractGameController
         $factor = $this->protectionRules()->getCatchUpFactorForElement($catchupFactor, $elementId, $levelToBuild + 1);
 
         return [
-            'id'               => $elementId,
-            'level'            => $this->state->USER[$this->elements()->column($elementId)],
-            'maxLevel'         => $this->elements()->get($elementId)->maxLevel,
-            'costResources'    => $costResources,
-            'costOverflow'     => $costOverflow,
-            'shortfall'        => $elementId == $this->state->PLANET['watch_id'] ? $this->watchedShortfall($costOverflow) : null,
-            'elementTime'      => $elementTime,
-            'buyable'          => $buyable,
-            'levelToBuild'     => $levelToBuild,
-            'timetobuild'      => $timetobuild,
-            'requirements'     => $requirementsList,
-            'fade'             => $fade,
-            'max_useful_level' => $max_useful_level,
-            'factor'           => $catchupFactor != $factor ? round((1 - $factor) * 100, 2) : null,
-            'blockedHere'      => $blockedHere,
+            'id'                => $elementId,
+            'level'             => $this->state->USER[$this->elements()->column($elementId)],
+            'maxLevel'          => $this->elements()->get($elementId)->maxLevel,
+            'costResources'     => $costResources,
+            'costOverflow'      => $costOverflow,
+            'shortfall'         => $elementId == $this->state->PLANET['watch_id'] ? $this->watchedShortfall($costOverflow) : null,
+            'elementTime'       => $elementTime,
+            'buyable'           => $buyable,
+            'levelToBuild'      => $levelToBuild,
+            'timetobuild'       => $timetobuild,
+            'requirements'      => $requirementsList,
+            'fade'              => $fade,
+            'max_useful_level'  => $max_useful_level,
+            'factor'            => $catchupFactor != $factor ? round((1 - $factor) * 100, 2) : null,
+            'blockedHere'       => $blockedHere,
         ];
     }
 
@@ -755,7 +676,7 @@ class ResearchController extends AbstractGameController
     private function researchList(array $queueData, int $QueueCount, float $catchupFactor, object $config): array
     {
 
-        $ResearchList = [];
+        $ResearchList   = [];
         $production = $this->hourlyProduction($config);
 
         // the page only reads from here on: one typed snapshot (with the research network labs) serves the whole listing

@@ -17,6 +17,7 @@
   {{ import_map() }}
   {# the static import tree of the entry modules, fetched in parallel instead of one import level per round trip #}
   {% set preloadEntries = ['app/main.js'] %}
+  {% if chatEnabled|default(false) %}{% set preloadEntries = preloadEntries|merge(['game/chat.js']) %}{% endif %}
   {% for scriptname in scripts %}{% if not (scriptname starts with '../') %}{% set preloadEntries = preloadEntries|merge(['game/' ~ scriptname]) %}{% endif %}{% endfor %}
   {{ module_preload(preloadEntries) }}
   <meta name="theme-color" content="#0a0d11">
@@ -29,27 +30,25 @@
   <link rel="preload" href="{{ icon_sprite_url() }}" as="image" type="image/svg+xml">
 
   {# cascade layers (declared in base.css): reset, base, contract, theme, legacy.content, components, pages,
-     theme-extras, utilities; shell/*.css stays unlayered. A theme only sets --theme-* tokens. #}
+     theme-extras, utilities; game.css (shell) stays unlayered. A theme only sets --theme-* tokens. #}
   <link rel="stylesheet" href="./styles/resource/css/app/base.css?v={{ asset_version }}" data-turbo-track="reload">
-  <link rel="stylesheet" href="./styles/resource/css/app/utilities.css?v={{ asset_version }}" data-turbo-track="reload">
   <link rel="stylesheet" href="./styles/resource/css/app/theme-contract.css?v={{ asset_version }}">
   <link rel="stylesheet" href="{{ themeCssPath }}?v={{ asset_version }}" data-turbo-track="reload">
-  {% if pageStyles.rte|default(true) %}<link rel="stylesheet" href="./styles/resource/css/app/rte.css?v={{ asset_version }}">{% endif %}
+  <link rel="stylesheet" href="./styles/resource/css/app/rte.css?v={{ asset_version }}">
   <link rel="stylesheet" href="./styles/resource/css/app/content.css?v={{ asset_version }}">
   {# strict layout ruleset, then tables/forms and app components (all layer "components") #}
   <link rel="stylesheet" href="./styles/resource/css/app/ui.css?v={{ asset_version }}">
   <link rel="stylesheet" href="./styles/resource/css/app/tables-forms.css?v={{ asset_version }}">
   <link rel="stylesheet" href="./styles/resource/css/app/components.css?v={{ asset_version }}">
-  {% if pageStyles.community|default(true) %}<link rel="stylesheet" href="./styles/resource/css/app/community.css?v={{ asset_version }}">{% endif %}
-  {% if pageStyles.relics|default(true) %}<link rel="stylesheet" href="./styles/resource/css/app/relics.css?v={{ asset_version }}">{% endif %}
+  <link rel="stylesheet" href="./styles/resource/css/app/community.css?v={{ asset_version }}">
+  <link rel="stylesheet" href="./styles/resource/css/app/relics.css?v={{ asset_version }}">
   <link rel="stylesheet" href="./styles/resource/css/app/overlays.css?v={{ asset_version }}">
-  {# page groups (layer "pages"): only the active page's group(s); RendersPages::pageStyles() maps the template #}
-  {% for pageCss in pageStyles.groups|default(['overview', 'build', 'galaxy-fleet', 'messages-alliance', 'misc']) %}
-  <link rel="stylesheet" href="./styles/resource/css/app/pages/{{ pageCss }}.css?v={{ asset_version }}" data-page-css>
+  {# page groups (layer "pages"), one file per group of pages #}
+  {% for pageCss in ['overview', 'build', 'galaxy-fleet', 'messages-alliance', 'misc'] %}
+  <link rel="stylesheet" href="./styles/resource/css/app/pages/{{ pageCss }}.css?v={{ asset_version }}">
   {% endfor %}
-  <link rel="stylesheet" href="./styles/resource/css/app/shell/topbar.css?v={{ asset_version }}">
-  <link rel="stylesheet" href="./styles/resource/css/app/shell/layout.css?v={{ asset_version }}">
-  <link rel="stylesheet" href="./styles/resource/css/app/shell/mobile.css?v={{ asset_version }}">
+  <link rel="stylesheet" href="./styles/resource/css/app/game.css?v={{ asset_version }}">
+  {% if chatEnabled|default(false) %}<link rel="stylesheet" href="./styles/resource/css/app/chat.css?v={{ asset_version }}">{% endif %}
   {# the player's signal colours win over theme and base styles. A colour still at its factory default is not
      emitted as a custom property: the theme may set --signal-* itself (fallbacks = the factory values) #}
   {% set sigPos = signalColors.colorPositive|default('') %}
@@ -67,7 +66,7 @@
   </style>
 
   <script type="module" src="./scripts/app/main.js?v={{ asset_version }}" data-turbo-track="reload"></script>
-  {% if lyra|default(null) %}<script type="module" src="./scripts/game/lyra.js?v={{ asset_version }}"></script>{% endif %}
+  {% if chatEnabled|default(false) %}<script type="module" src="./scripts/game/chat.js?v={{ asset_version }}"></script>{% endif %}
   {# page scripts are ES modules; vendor libraries (../base/...) stay classic, deferred keeps the order #}
   {% for scriptname in scripts %}
     {% if scriptname starts with '../' %}
@@ -134,45 +133,11 @@
   messageForward: path('game_messages_forward'),
   playerCard: path('game_player_card_show'),
   buddyRequest: path('game_buddy_list_request'),
-  clientReport: path('game_report_show'),
-  liveStatus: path('game_live_status_show'),
-  overview: path('game_overview_show'),
-  fleetTable: path('game_fleet_table_show')
+  clientReport: path('game_report_show')
 }) }}
-{# Accessible grouped sub-pages plus FAQ, Notes and Chat toggle for the command palette (app/palette.js) #}
-{% set palettePages = [] %}
-{% for member in section_groups_all(noobInterface|default(false), tutorial|default(false)) %}
-  {% set palettePages = palettePages|merge([{
-    label: LNG[member.label]|default(member.label),
-    url: path(member.route, member.params),
-    icon: member.icon
-  }]) %}
-{% endfor %}
-{% set palettePages = palettePages|merge([{
-  label: LNG.lm_faq_wiki|default('FAQ'),
-  url: path('game_questions_show'),
-  icon: 'circle-help'
-}]) %}
-{% if isModuleAvailable(constant('MODULE_NOTICE')) and (not noobInterface|default(false) or not tutorial|default(false)) %}
-  {% set palettePages = palettePages|merge([{
-    label: LNG.lm_notes|default('Notes'),
-    url: path('game_notes_show'),
-    icon: 'sticky-note',
-    action: 'popup',
-    width: 720
-  }]) %}
-{% endif %}
-{% if chatEnabled|default(false) %}
-  {% set palettePages = palettePages|merge([{
-    label: LNG.chat_title|default('Chat'),
-    url: '#chat-toggle',
-    icon: 'messages-square',
-    action: 'chat-toggle'
-  }]) %}
-{% endif %}
-{{ data_island('palette-pages', palettePages) }}
 {% block body %}{% endblock %}
 {# page scripts of a template: in the body (Turbo replaces the body; page.js counts body modules as page scripts) #}
 {% block script %}{% endblock %}
+<script src="./scripts/game/soft-currency-dialog.js?ver={{ asset_version }}" defer></script>
 </body>
 </html>

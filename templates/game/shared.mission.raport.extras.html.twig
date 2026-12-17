@@ -1,3 +1,4 @@
+{# Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src. #}
 {# Defence rebuild, wreck field and honor points of a combat report. Expects Raport and repairRows ({id, units, destroyed, percent, left}). #}
 <div class="cr-extras">
 {% if repairRows %}
@@ -16,7 +17,7 @@
 			<tbody>
 				{% for row in repairRows %}
 				<tr>
-					<th scope="row">{{ LNG.shortNames[row.id] }}</th>
+					<th scope="row">{{ Raport.unitNames[row.id]|default(LNG.shortNames[row.id]) }}</th>
 					<td class="num">{{ pretty_number(row.units) }} <span class="cr-unit">/ {{ pretty_number(row.destroyed) }}</span></td>
 					<td class="num">{{ '%.1f'|format(row.percent) }}</td>
 					<td class="num">{% if row.left > 0 %}<span class="cr-loss">&minus;{{ pretty_number(row.left) }}</span>{% else %}{{ row.left }}{% endif %}</td>
@@ -36,7 +37,7 @@
 			<tbody>
 				{% for ShipID, amount in Raport.wreckfield %}
 				<tr>
-					<th scope="row">{{ LNG.shortNames[ShipID] }}</th>
+					<th scope="row">{{ Raport.unitNames[ShipID]|default(LNG.shortNames[ShipID]) }}</th>
 					<td class="num">{{ pretty_number(amount) }}</td>
 				</tr>
 				{% endfor %}

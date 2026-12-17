@@ -1,73 +1,156 @@
+{# Resource-bar overlay CSS + placeholder icons. Formal art is pending from 游戏美术. Do not use official art from an external game. #}
+<link rel="stylesheet" href="./styles/resource/css/app/new-economy-icons.css?v={{ asset_version }}">
+<link rel="stylesheet" href="./styles/resource/css/app/resource-bar.css?v={{ asset_version }}-frost1">
+<link rel="stylesheet" href="./styles/resource/css/app/nav-menu.css?v={{ asset_version }}-frost1">
+<link rel="stylesheet" href="./styles/resource/css/app/page-chrome.css?v={{ asset_version }}-compact4">
+<link rel="stylesheet" href="./styles/resource/css/app/assembly.css?v={{ asset_version }}-frost1">
+<link rel="stylesheet" href="./styles/resource/css/app/command.css?v={{ asset_version }}-frost1">
+
 {% import '_macros/forms.html.twig' as forms -%}
 {% import 'game/_shell.macros.html.twig' as shell -%}
 {% set cur = null %}
 {% for p in planetList %}{% if p.current %}{% set cur = p %}{% elseif p.moon and p.moon.current %}{% set cur = p.moon %}{% endif %}{% endfor %}
-<button class="icon-btn menu-btn" type="button" data-sidebar-toggle aria-controls="sidebar" aria-expanded="false" aria-label="{{ LNG.ui_menu|default('Menu') }}">{{ icon('menu') }}</button>
 
-<a class="brand" href="{{ path('game_overview_show') }}" aria-label="V0Game" data-tip="{{ LNG.lm_overview }}">
-  <span class="brand-name wordmark">V<b>0</b>Game</span>
-</a>
+<div class="topbar-chrome">
+  <button class="icon-btn menu-btn" type="button" data-sidebar-toggle aria-controls="sidebar" aria-expanded="false" aria-label="{{ LNG.ui_menu|default('Menu') }}">{{ icon('menu') }}</button>
 
-<button class="planet-switch" type="button" popovertarget="planet-pop" aria-haspopup="listbox" data-tip="{{ LNG.shell_switch_planet }}" data-tip-kbd="[ ]">
-  {{ shell.planet_img(cur ? cur.image : image, cur ? cur.style : planet_style, 32) }}
-  <span class="planet-switch-text">
-    <strong>{{ cur ? cur.name : LNG.ui_planet }}</strong>
-    {% if cur %}<span class="mono muted">[{{ cur.galaxy }}:{{ cur.system }}:{{ cur.planet }}]</span>{% endif %}
+  <a class="brand" href="{{ path('game_overview_show') }}" aria-label="V0Game" data-tip="{{ LNG.lm_overview }}">
+    <span class="brand-name wordmark">V<b>0</b>Game</span>
+  </a>
+
+  {# Server clock on the left. Status tip uses our universe name and live speed (2500 = 1×). No online count unless already on the page. #}
+  {% set tipParts = uni_name is defined and uni_name ? [uni_name] : [] %}
+  {% set speedRows = [
+    {label: LNG.ui_speed_production|default('产量倍速'), raw: game_config('resource_multiplier')},
+    {label: LNG.ui_speed_research|default('研究倍速'), raw: game_config('research_speed')},
+    {label: LNG.ui_speed_building|default('建造倍速'), raw: game_config('building_speed')},
+    {label: LNG.ui_speed_fleet|default('舰队倍速'), raw: game_config('fleet_speed')}
+  ] %}
+  {% for row in speedRows %}
+    {% set speedX = (row.raw|default('0') + 0) / 2500 %}
+    {% if speedX > 0 %}
+      {% set speedShown = speedX == speedX|round(0) ? speedX|round(0) : speedX|number_format(2, '.', '') %}
+      {% set tipParts = tipParts|merge([row.label ~ '：' ~ speedShown ~ '×']) %}
+    {% endif %}
+  {% endfor %}
+  {% set statusTip = tipParts|length ? tipParts|join(' · ') : (LNG.ui_server_time|default('服务器时间')) %}
+  <span class="server-clock" tabindex="0" data-tip="{{ statusTip }}">
+    {{ icon('calendar-clock') }}
+    <span class="clock mono"><span class="servertime">{{ serverClock|default('') }}</span></span>
   </span>
-  {{ icon('chevron-down') }}
-</button>
-{# the arrow keys [ and ] of ui.js step through this list; it stays in the DOM, hidden #}
-<select id="planetSelector" hidden>
-  {{ forms.html_options({'options': PlanetSelect, 'selected': current_pid}) }}
-</select>
+
+  <button class="planet-switch" type="button" popovertarget="planet-pop" aria-haspopup="listbox" data-tip="{{ LNG.shell_switch_planet }}" data-tip-kbd="[ ]">
+    {{ shell.planet_img(cur ? cur.image : image, cur ? cur.style : planet_style, 32) }}
+    <span class="planet-switch-text">
+      <strong>{{ cur ? cur.name : LNG.ui_planet }}</strong>
+      {% if cur %}<span class="mono muted">[{{ cur.galaxy }}:{{ cur.system }}:{{ cur.planet }}]</span>{% endif %}
+    </span>
+    {{ icon('chevron-down') }}
+  </button>
+  {# the arrow keys [ and ] of ui.js step through this list; it stays in the DOM, hidden #}
+  <select id="planetSelector" hidden>
+    {{ forms.html_options({'options': PlanetSelect, 'selected': current_pid}) }}
+  </select>
+
+  {% if warehouseRelief is defined and warehouseRelief and warehouseRelief.active %}
+    <span class="relief-countdown hint mono" data-tip="{{ reliefLabel|default('') }}">{{ reliefLabel|default('') }}：<span data-relief-remaining="{{ warehouseRelief.remaining_seconds }}">{{ warehouseRelief.remaining_seconds }}</span>s</span>
+  {% endif %}
+
+  <div class="topbar-tools">
+    <button class="search-btn" type="button" data-action="palette" aria-label="{{ LNG.shell_jump }}" data-tip="{{ LNG.shell_jump_tip }}" data-tip-kbd="Ctrl K">
+      {{ icon('search') }}<kbd>Ctrl K</kbd>
+    </button>
+    {% if isModuleAvailable(constant('MODULE_FLEET_TABLE')) %}
+      <a class="icon-btn" href="{{ path('game_fleet_table_show') }}" aria-label="{{ LNG.lm_fleet|default('舰队') }}" data-tip="{{ LNG.lm_fleet|default('舰队') }}"{% if currentPage is defined and currentPage == 'fleettable' %} aria-current="page"{% endif %}>
+        {{ icon('bell') }}
+      </a>
+    {% endif %}
+    {% if isModuleAvailable(constant('MODULE_STATISTICS')) %}
+      <a class="icon-btn" href="{{ path('game_statistics_show') }}" aria-label="{{ LNG.ui_nav_ranking|default('排行榜') }}" data-tip="{{ LNG.ui_nav_ranking|default('排行榜') }}"{% if currentPage is defined and currentPage == 'statistics' %} aria-current="page"{% endif %}>
+        {{ icon('medal') }}
+      </a>
+    {% endif %}
+    {% if isModuleAvailable(constant('MODULE_IMPERIUM')) %}
+      <a class="icon-btn" href="{{ path('game_empire_show') }}" aria-label="{{ LNG.lm_empire|default('帝国') }}" data-tip="{{ LNG.lm_empire|default('帝国') }}"{% if currentPage is defined and currentPage == 'empire' %} aria-current="page"{% endif %}>
+        {{ icon('layout-grid') }}
+      </a>
+    {% endif %}
+    {% if isModuleAvailable(constant('MODULE_BUDDYLIST')) %}
+      <a class="icon-btn" href="{{ path('game_buddy_list_show') }}" aria-label="{{ LNG.lm_buddylist|default('好友') }}" data-tip="{{ LNG.lm_buddylist|default('好友') }}"{% if currentPage is defined and currentPage == 'buddylist' %} aria-current="page"{% endif %}>
+        {{ icon('users') }}
+        {% if new_buddyrequests is defined and new_buddyrequests > 0 %}<span class="dot-badge">{{ new_buddyrequests }}</span>{% endif %}
+      </a>
+    {% endif %}
+    {% if isModuleAvailable(constant('MODULE_SHORTCUTS')) %}
+      <a class="icon-btn" href="{{ path('game_fleet_step1_show') }}" aria-label="{{ LNG.ui_nav_bookmarks|default('书签') }}" data-tip="{{ LNG.ui_nav_bookmarks|default('书签') }}">
+        {{ icon('bookmark') }}
+      </a>
+    {% endif %}
+    <button class="avatar-btn account-chip" type="button" popovertarget="account-pop" aria-haspopup="menu" aria-label="{{ LNG.ui_user_menu }}" data-tip="{{ username }}">
+      <span class="account-chip__name">{{ username }}</span>
+      {% if avatar is defined and avatar %}
+        <img class="avatar" src="{{ avatar }}" alt="" width="28" height="28">
+      {% else %}
+        <span class="avatar">{{ username|slice(0, 2)|upper }}</span>
+      {% endif %}
+      {{ icon('chevron-down') }}
+    </button>
+  </div>
+</div>
 
 <ul class="resources" aria-label="{{ LNG.lm_resources|default('Resources') }}">
   {% for resourceID, resourceData in resourceTable %}
-    {% set tipFull = resourceData.current is defined and resourceData.current is not null and resourceData.max is defined and resourceData.max is not null and resourceData.current >= resourceData.max %}
-    {% set tipHtml %}{% if resourceData.current is not defined or resourceData.current is null %}<div>{{ LNG.tech[resourceID] }}</div><div class="res_current{% if resourceData.max + resourceData.used < 0 %} colorNegative{% endif %}">{{ pretty_number(resourceData.max + resourceData.used) }}</div><div class="res_max colorPositive">{{ pretty_number(resourceData.max) }}</div><div class="res_rate">{{ LNG.ui_energy_used }}: {{ pretty_number(-resourceData.used) }}</div>{% else %}<div>{{ LNG.tech[resourceID] }}</div><div class="res_current{% if tipFull %} colorNegative{% endif %}">{{ pretty_number(resourceData.current) }}</div>{% if resourceData.max is defined and resourceData.max is not null %}<div class="res_max colorPositive">{{ pretty_number(resourceData.max) }}</div>{% endif %}{% if resourceData.production is defined %}<div class="res_rate {{ resourceData.production < 0 ? 'colorNegative' : 'colorPositive' }}">{{ resourceData.production < 0 ? '' : '+' }}{{ pretty_number(resourceData.production) }}/h</div>{% if resourceData.max is defined and resourceData.max is not null and resourceData.production > 0 %}<div class="res_full">{% if tipFull %}{{ LNG.ui_storage_full }}{% else %}{{ LNG.ui_full_in }}: <span class="res_full_val"></span>{% endif %}</div>{% endif %}{% endif %}{% endif %}{% endset %}
-    <li class="resource resource--{{ resourceData.name }} tooltip" tabindex="0" data-tooltip-content="{{ tipHtml|e('html') }}"{% if resourceData.current is defined and resourceData.current is not null %} data-ticker-tip="current_{{ resourceData.name }}" data-full-text="{{ LNG.ui_storage_full }}"{% endif %}>
-      <a class="resource__icon"{% if noobInterface %} href="#" data-action="dialog-info" data-id="{{ resourceID }}"{% endif %}>
-        <img src="{{ theme_asset('images/' ~ resourceData.name ~ '.gif') }}" alt="" width="32" height="22">
-      </a>
-      <span class="resource__body">
-        <span class="resource__name">{{ LNG.tech[resourceID] }}</span>
-        {% if resourceData.current is not defined or resourceData.current is null %}
-          {# energy: free / total #}
-          {% set free = resourceData.max + resourceData.used %}
-          <span class="resource__value resource__value--full{% if free < 0 %} colorNegative{% endif %}">{{ pretty_number(free) }}<span class="resource__max"> / {{ pretty_number(resourceData.max) }}</span></span>
-          <span class="resource__value resource__value--short{% if free < 0 %} colorNegative{% endif %}">{{ shortly_number(free, null, true) }}</span>
-        {% else %}
-          {% set full = (resourceData.max is defined and resourceData.max is not null) and resourceData.current >= resourceData.max %}
-          <span class="resource__value resource__value--full res_current{% if full %} colorNegative{% endif %}" id="current_{{ resourceData.name }}" data-ticker="current_{{ resourceData.name }}" data-real="{{ resourceData.current }}">{{ shortlyNumber ? shortly_number(resourceData.current) : millions_number(resourceData.current) }}</span>
-          <span class="resource__value resource__value--short res_current{% if full %} colorNegative{% endif %}" data-ticker="current_{{ resourceData.name }}">{{ shortly_number(resourceData.current, null, true) }}</span>
-          {% if resourceData.max is defined and resourceData.max is not null %}
-            {% if resourceData.production is defined %}<span class="resource__rate mono{% if resourceData.production < 0 %} neg{% endif %}">{{ resourceData.production < 0 ? '' : '+' }}{{ pretty_number(resourceData.production) }}/h</span>{% endif %}
-            <span class="resource__max res_max" id="max_{{ resourceData.name }}" data-real="{{ resourceData.max }}">{{ pretty_number(resourceData.max) }}</span>
-            <span class="resource__max resource__max--short">/ {{ shortly_number(resourceData.max, null, true) }}</span>
-            {% set fillPct = resourceData.max > 0 ? min(100, resourceData.current / resourceData.max * 100)|round(1) : 0 %}
-            <span class="resource__bar{% if full %} is-full{% elseif fillPct >= 90 %} is-warn{% endif %}" data-ticker-bar="current_{{ resourceData.name }}" style="--fill: {{ fillPct }}%" aria-hidden="true"></span>
+    {% set label = resourceData.playerName|default(LNG.tech[resourceID]|default(resourceData.name)) %}
+    {% set isEnergy = resourceData.current is not defined or resourceData.current is null %}
+    {% set hasCap = resourceData.max is defined and resourceData.max is not null and not isEnergy %}
+    {% set hasRate = resourceData.production is defined and resourceData.production is not null %}
+    {% set tipHtml %}
+      {% if isEnergy %}
+        {# energy: total vs used — plain numbers, no invented power unit #}
+        <div class="resource-tip">
+          <span class="resource-tip__row">{{ LNG.ui_energy_total|default('总电能') }}: {{ pretty_number(resourceData.max) }}</span>
+          <span class="resource-tip__row">{{ LNG.ui_energy_used|default('已用电能') }}: {{ pretty_number(-(resourceData.used|default(0))) }}</span>
+        </div>
+      {% elseif hasRate or hasCap %}
+        <div class="resource-tip">
+          {% if hasRate %}
+            <span class="resource-tip__row">{{ LNG.ui_res_hourly|default('每小时产量') }}: <span class="{{ resourceData.production < 0 ? 'colorNegative' : 'colorPositive' }}">{{ resourceData.production < 0 ? '' : '+' }}{{ pretty_number(resourceData.production) }}</span></span>
           {% endif %}
+          {% if hasCap %}
+            <span class="resource-tip__row">{{ LNG.ui_res_storage|default('仓储') }}: {{ shortly_number(resourceData.max) }}</span>
+          {% endif %}
+        </div>
+      {% endif %}
+    {% endset %}
+    {% set tipTrim = tipHtml|trim %}
+    <li class="resource resource--{{ resourceData.name }}{% if tipTrim %} tooltip{% endif %}" tabindex="0"{% if tipTrim %} data-tooltip-content="{{ tipTrim|e('html') }}"{% endif %}{% if not isEnergy and hasRate %} data-ticker-tip="current_{{ resourceData.name }}" data-full-text="{{ LNG.ui_storage_full|default('') }}"{% endif %}>
+      <span class="resource__line resource__line--label">
+        {% if resourceData.placeholderIcon|default(false) %}
+        <a class="resource__icon resource__icon--placeholder resource__icon--{{ resourceData.name }}"{% if resourceData.name|default('') == 'soft_currency' %} href="#" data-action="dialog-soft-currency"{% elseif resourceID is defined %} href="#" data-action="dialog-info" data-id="{{ resourceID }}"{% elseif resourceData.hrefRoute is defined and resourceData.hrefRoute %} href="{{ path(resourceData.hrefRoute) }}"{% elseif noobInterface %} href="#" data-action="dialog-info" data-id="{{ resourceID }}"{% endif %} aria-label="{{ label }}">
+          <span aria-hidden="true">{{ resourceData.placeholderGlyph|default(label|first) }}</span>
+        </a>
+        {% else %}
+        <a class="resource__icon"{% if resourceData.name|default('') == 'soft_currency' %} href="#" data-action="dialog-soft-currency"{% elseif resourceID is defined %} href="#" data-action="dialog-info" data-id="{{ resourceID }}"{% elseif resourceData.hrefRoute is defined and resourceData.hrefRoute %} href="{{ path(resourceData.hrefRoute) }}"{% elseif noobInterface %} href="#" data-action="dialog-info" data-id="{{ resourceID }}"{% endif %} aria-label="{{ label }}">
+          <img src="{{ theme_asset('images/' ~ resourceData.name ~ '.webp') }}?v={{ asset_version }}" alt="" width="32" height="22">
+        </a>
         {% endif %}
+        <span class="resource__name">{{ label }}</span>
       </span>
+      {% if isEnergy %}
+        {% set free = resourceData.max + resourceData.used %}
+        <span class="resource__value resource__value--full{% if free < 0 %} resource__value--deficit{% endif %}">{{ pretty_number(free) }}</span>
+        <span class="resource__value resource__value--short{% if free < 0 %} resource__value--deficit{% endif %}">{{ shortly_number(free, null, true) }}</span>
+      {% else %}
+        <span class="resource__value resource__value--full res_current" id="current_{{ resourceData.name }}" data-ticker="current_{{ resourceData.name }}" data-real="{{ resourceData.current }}">{{ shortlyNumber ? shortly_number(resourceData.current) : millions_number(resourceData.current) }}</span>
+        <span class="resource__value resource__value--short res_current" data-ticker="current_{{ resourceData.name }}">{{ shortly_number(resourceData.current, null, true) }}</span>
+        {% if hasCap %}
+          {# hidden for ticker.js / DOM parity; not shown in the tile #}
+          <span class="resource__max res_max" id="max_{{ resourceData.name }}" data-real="{{ resourceData.max }}" hidden>{{ pretty_number(resourceData.max) }}</span>
+        {% endif %}
+      {% endif %}
     </li>
   {% endfor %}
 </ul>
-
-<div class="topbar-tools">
-  <button class="search-btn" type="button" data-action="palette" aria-label="{{ LNG.shell_jump }}" data-tip="{{ LNG.shell_jump_tip }}" data-tip-kbd="Ctrl K">
-    {{ icon('search') }}<kbd>Ctrl K</kbd>
-  </button>
-  {% if isModuleAvailable(constant('MODULE_MESSAGES')) %}
-    <a class="icon-btn" href="{{ path('game_messages_show') }}" aria-label="{{ LNG.ui_messages|default('Messages') }}{% if new_message > 0 %} ({{ new_message }}){% endif %}" data-tip="{{ LNG.ui_messages|default('Messages') }}">
-      {{ icon('bell') }}
-      {% if new_message > 0 %}<span class="dot-badge" id="newmesnum">{{ new_message }}</span>{% endif %}
-    </a>
-  {% endif %}
-  <span class="clock mono" data-tip="{{ LNG.ui_server_time|default('Server time') }}" tabindex="0"><span class="servertime">{{ serverClock|default('') }}</span></span>
-  <button class="avatar-btn" type="button" popovertarget="account-pop" aria-haspopup="menu" aria-label="{{ LNG.ui_user_menu }}" data-tip="{{ username }}">
-    <span class="avatar">{{ username|slice(0, 2)|upper }}</span>
-  </button>
-</div>
 
 <div class="pop planet-menu" popover id="planet-pop">
   <ul role="listbox" aria-label="{{ LNG.shell_switch_planet }}">

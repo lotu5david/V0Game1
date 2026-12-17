@@ -23,10 +23,10 @@ class SpyReport
     private ?string $renderStamp = null;
 
     public function __construct(
-        protected        \App\Game\Core\Database       $db,
-        protected        \App\Game\Core\ConfigRegistry $configs,
-        protected        \App\Game\Core\Singleton      $state,
-        private readonly ?CacheInterface               $cache = null,
+        protected \App\Game\Core\Database $db,
+        protected \App\Game\Core\ConfigRegistry $configs,
+        protected \App\Game\Core\Singleton $state,
+        private readonly ?CacheInterface $cache = null,
     ) {}
 
     /**
@@ -38,19 +38,13 @@ class SpyReport
     public function titleAndHtml(string $MessageText): array
     {
         if ($this->cache === null || !json_validate($MessageText)) {
-            return [
-                'title' => $this->getSpyReportTitle($MessageText),
-                'html'  => $this->getSpyReport($MessageText),
-            ];
+            return ['title' => $this->getSpyReportTitle($MessageText), 'html' => $this->getSpyReport($MessageText)];
         }
 
         return $this->cache->get($this->cacheKey($MessageText), function (ItemInterface $item) use ($MessageText): array {
             $item->expiresAfter(self::CACHE_TTL);
 
-            return [
-                'title' => $this->getSpyReportTitle($MessageText),
-                'html'  => $this->getSpyReport($MessageText),
-            ];
+            return ['title' => $this->getSpyReportTitle($MessageText), 'html' => $this->getSpyReport($MessageText)];
         });
     }
 
@@ -143,38 +137,13 @@ class SpyReport
 
         // the report is HTML shown inside the message list, so it is compacted like the former output filter did
         $html = $this->gameView()->render('game/shared.mission.spyReport.html.twig', array_replace($reportData, [
-            'title'          => $title,
-            'dpath'          => $THEME->getTheme(),
-            'themeCssPath'   => $THEME->getThemeCssPath(),
-            'tools'          => $this->tools($reportData),
-            'targetPlanetId' => $this->targetPlanetId($reportData['targetPlanet'] ?? []),
+            'title'        => $title,
+            'dpath'        => $THEME->getTheme(),
+            'themeCssPath' => $THEME->getThemeCssPath(),
+            'tools'        => $this->tools($reportData),
         ]));
 
         return \App\View\HtmlWhitespace::trim($html);
-    }
-
-    /**
-     * Active planet/moon id of the spied coordinates for 1-click AJAX re-spy; 0 for pirate bases or destroyed targets.
-     *
-     * @param array<string, mixed> $target
-     */
-    private function targetPlanetId(array $target): int
-    {
-        if (!isset($target['galaxy'], $target['system'], $target['planet'], $target['planet_type']) || (int) $target['planet_type'] >= 4) {
-            return 0;
-        }
-
-        return (int) $this->db->selectSingle(
-            'SELECT `id` FROM %%PLANETS%% WHERE `universe` = :universe AND `galaxy` = :galaxy AND `system` = :system AND `planet` = :planet AND `planet_type` = :type AND `destruyed` = 0;',
-            [
-                ':universe' => $this->universe()->current(),
-                ':galaxy'   => (int) $target['galaxy'],
-                ':system'   => (int) $target['system'],
-                ':planet'   => (int) $target['planet'],
-                ':type'     => (int) $target['planet_type'],
-            ],
-            'id',
-        );
     }
 
     /**

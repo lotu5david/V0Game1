@@ -57,8 +57,6 @@ class ConfigPlanetsController extends AbstractAdminController
             $this->savePlanetPosition($i, $planetData[$i]);
         }
 
-        $this->planetManager()->invalidatePlanetDataCache((int) $this->universe()->getEmulated());
-
         return $this->show();
     }
 
@@ -192,7 +190,7 @@ class ConfigPlanetsController extends AbstractAdminController
         $mergedArray = $this->planetManager()->getPlanetDataPlanetConfig();
 
         return $this->render('admin/ConfigBodyPlanets.html.twig', [
-            'planet_data' => $mergedArray,
+            'planet_data'  => $mergedArray,
         ]);
     }
 }

@@ -15,9 +15,9 @@ class AcsService
     use \App\Game\Core\GameUtilities;
 
     public function __construct(
-        protected \App\Game\Core\Database       $db,
+        protected \App\Game\Core\Database $db,
         protected \App\Game\Core\ConfigRegistry $configs,
-        protected \App\Game\Core\Singleton      $state,
+        protected \App\Game\Core\Singleton $state,
     ) {}
 
     /**
@@ -41,13 +41,13 @@ class AcsService
      * Running ACS groups (arrival still ahead) led by a member of the alliance (the owner of the group's oldest fleet)
      * or in which the viewer is invited himself, with the target coordinates and the participants (invited players and whether they already committed a fleet).
      *
-     * @return list<array<string, mixed>> id, public_id, name, ankunft, galaxy, system, planet, planet_type, participants
+     * @return list<array<string, mixed>> id, name, ankunft, galaxy, system, planet, planet_type, participants
      *         (list of username, ally_id, fleet: 1 = fleet in the group)
      */
     public function groupsForAlliance(int $allianceId, int $viewerId): array
     {
         $groups = $this->db->select(
-            'SELECT DISTINCT acs.`id`, acs.`public_id`, acs.`name`, acs.`ankunft`, planet.`galaxy`, planet.`system`, planet.`planet`, planet.`planet_type`
+            'SELECT DISTINCT acs.`id`, acs.`name`, acs.`ankunft`, planet.`galaxy`, planet.`system`, planet.`planet`, planet.`planet_type`
             FROM %%AKS%% acs
             LEFT JOIN %%PLANETS%% planet ON planet.`id` = acs.`target`
             WHERE acs.`ankunft` >= :now
@@ -55,11 +55,7 @@ class AcsService
                     OR EXISTS (SELECT 1 FROM %%USERS%% leader WHERE leader.`ally_id` = :allianceId AND leader.`id` =
                         (SELECT lf.`owner` FROM %%FLEETS%% lf WHERE lf.`group` = acs.`id` ORDER BY lf.`id` ASC LIMIT 1)))
             ORDER BY acs.`ankunft` ASC;',
-            [
-                ':allianceId' => $allianceId,
-                ':viewer'     => $viewerId,
-                ':now'        => $this->state->runtime->timestamp,
-            ],
+            [':allianceId' => $allianceId, ':viewer' => $viewerId, ':now' => $this->state->runtime->timestamp],
         );
 
         foreach ($groups as &$group) {
@@ -94,7 +90,7 @@ class AcsService
 
         $sql = 'UPDATE %%AKS%% SET ankunft = ankunft + :time WHERE id = :acsId;';
         $db->update($sql, [
-            ':time'  => $timeDifference,
+            ':time' => $timeDifference,
             ':acsId' => $acsId,
         ]);
 
@@ -106,8 +102,8 @@ class AcsService
             WHERE `group` = :acsId AND `id` = fleetID;';
 
         $db->update($sql, [
-            ':time'  => $timeDifference,
-            ':acsId' => $acsId,
+            ':time'     => $timeDifference,
+            ':acsId'    => $acsId,
         ]);
 
         $this->shiftLogFleetTimes($timeDifference, $acsId);
@@ -139,11 +135,11 @@ class AcsService
             $db->update($sql, [
                 ':arrival_time'          => $logFleet['arrival_time'] + $timeDifference,
                 ':arrival_time_formated' => $this->db->formatDate($logFleet['arrival_time'] + $timeDifference),
-                ':stay_time'             => $logFleet['stay_time'] + $timeDifference,
-                ':stay_time_formated'    => $this->db->formatDate($logFleet['stay_time'] + $timeDifference),
-                ':return_time'           => $logFleet['return_time'] + $timeDifference,
-                ':return_time_formated'  => $this->db->formatDate($logFleet['return_time'] + $timeDifference),
-                ':id'                    => $logFleet['id'],
+                ':stay_time'            => $logFleet['stay_time'] + $timeDifference,
+                ':stay_time_formated'   => $this->db->formatDate($logFleet['stay_time'] + $timeDifference),
+                ':return_time'          => $logFleet['return_time'] + $timeDifference,
+                ':return_time_formated' => $this->db->formatDate($logFleet['return_time'] + $timeDifference),
+                ':id'                   => $logFleet['id'],
             ]);
         }
     }

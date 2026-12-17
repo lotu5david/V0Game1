@@ -1,0 +1,23 @@
+{% extends "game/layout.full.html.twig" %}
+{% import '_macros/ui.html.twig' as ui %}
+{% block title %}{{ copy.title }}{{ parent() }}{% endblock %}
+{% block pagehead %}{{ ui.page_head(copy.title, 'store') }}{% endblock %}
+{% block content %}
+<section class="market-center ne-section">
+  {% if not verified %}
+    <p class="hint">{{ copy.browseOnly }}</p>
+  {% endif %}
+  <p class="hint">{{ copy.feeHint }}</p>
+  <p class="ne-muted">{{ copy.navHint }}</p>
+
+  <h2>可交易资产</h2>
+  <ul class="ne-asset-grid">
+  {% for a in assets %}
+    <li>
+      <strong>{{ a.name }}</strong>
+      <span>系统当量 {{ a.equivalent }}</span>
+    </li>
+  {% endfor %}
+  </ul>
+</section>
+{% endblock %}

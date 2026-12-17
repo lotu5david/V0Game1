@@ -20,17 +20,6 @@ class BotPersona
 
     private const MAX_NICK = 20;
 
-    /** Size of the avoid lists (existing names) given to the LLM. */
-    private const AVOID_LIMIT = 40;
-
-    /** Theme words that inspire the LLM planet names (two random ones per call, never named literally). */
-    private const PLANET_THEMES = [
-        'rust', 'glacier', 'harbour', 'lantern', 'orchard', 'basalt', 'monsoon', 'copper', 'moss', 'tundra', 'saffron', 'anvil',
-        'tide', 'ember', 'quartz', 'meadow', 'fog', 'obsidian', 'canyon', 'violet', 'salt', 'thistle', 'forge', 'amber',
-        'dune', 'ivy', 'granite', 'echo', 'cinder', 'lagoon', 'pewter', 'juniper', 'mirage', 'bramble', 'zephyr', 'ochre',
-        'hollow', 'prairie', 'velvet', 'comet dust',
-    ];
-
     private const BAD_NICK = '/bot|npc|gpt|claude|openai|assistant|(^|[^a-z])ai([^a-z]|$)/i';
 
     private const WORDS_DE = [
@@ -101,11 +90,11 @@ class BotPersona
     private ?float $llmDeadline = null;
 
     public function __construct(
-        private readonly Database         $db,
-        private readonly ConfigRegistry   $configs,
-        private readonly Singleton        $state,
+        private readonly Database $db,
+        private readonly ConfigRegistry $configs,
+        private readonly Singleton $state,
         private readonly LlmClientFactory $llm,
-        private readonly BotLog           $botLog,
+        private readonly BotLog $botLog,
         private readonly BotNameGenerator $names,
     ) {}
 
@@ -135,14 +124,13 @@ class BotPersona
 
         return [
             'nickname' => $this->localNickname($universe),
-            'persona'  => self::localPersona($style, $language),
+            'persona' => self::localPersona($style, $language),
         ];
     }
 
     /**
-     * Name for a bot's home planet or colony: asks the LLM (when enabled, within the budget) for five candidates, given the names
-     * already used in the universe and random theme words, and takes the first valid one that is not yet used (case-insensitive);
-     * otherwise a local name that avoids duplicates too.
+     * Name for a bot's home planet or colony: asks the LLM (when enabled, within the budget) and accepts the answer only if it
+     * is a valid planet name (2-20 characters, no tags); otherwise a local name from a fixed list.
      *
      * @param array<string, mixed> $botRow  bot_players row (user_id, universe)
      * @param array<string, mixed> $persona decoded persona (tone, language, bio)
@@ -153,71 +141,21 @@ class BotPersona
         $userId = (int) ($botRow['user_id'] ?? 0);
 
         try {
-            $system = 'You name planets in a browser space strategy game. Answer with the names only.';
-            $seed = array_values((array) array_rand(array_flip(self::PLANET_THEMES), 2));
-            $prompt = BotPrompts::planetName(
-                $home,
-                (string) ($persona['tone'] ?? 'casual'),
-                (string) ($persona['language'] ?? 'en'),
-                (string) ($persona['bio'] ?? ''),
-                $this->usedPlanetNames($universe),
-                $seed,
-            );
-            $text = $this->ask($universe, $userId, $system, $prompt, 120);
+            $system = 'You name planets in a browser space strategy game. Answer with the name only.';
+            $prompt = BotPrompts::planetName($home, (string) ($persona['tone'] ?? 'casual'), (string) ($persona['language'] ?? 'en'), (string) ($persona['bio'] ?? ''));
+            $text = $this->ask($universe, $userId, $system, $prompt, 64);
             if ($text !== null) {
-                foreach (BotPrompts::parseCandidates($text, 8) as $name) {
-                    if ($this->validPlanetName($name) && !$this->planetNameTaken($universe, $name)) {
-                        return $name;
-                    }
+                $name = trim(strtok(trim($text), "\n"), " \t\"'`*.");
+                if ($this->validPlanetName($name)) {
+                    return $name;
                 }
-                $this->botLog->log($userId, $universe, 'llm_error', 'no usable planet name from llm');
+                $this->botLog->log($userId, $universe, 'llm_error', 'invalid planet name from llm');
             }
         } catch (Throwable $e) {
             $this->botLog->log($userId, $universe, 'llm_error', 'planetName: ' . $e->getMessage());
         }
 
-        return $this->freeLocalPlanetName($universe, $home);
-    }
-
-    /**
-     * Sample of planet names in use (up to 40, distinct): those of bots and the newest first, for the LLM avoid list.
-     *
-     * @return list<string>
-     */
-    private function usedPlanetNames(int $universe): array
-    {
-        $rows = $this->db->select(
-            'SELECT p.name FROM %%PLANETS%% p LEFT JOIN %%BOT_PLAYERS%% b ON b.user_id = p.id_owner WHERE p.universe = :u AND p.planet_type = 1 '
-            . 'GROUP BY p.name ORDER BY MAX(b.user_id IS NOT NULL) DESC, MAX(p.id) DESC LIMIT ' . self::AVOID_LIMIT . ';',
-            [':u' => $universe],
-        );
-
-        return array_values(array_map(static fn(array $r): string => (string) $r['name'], $rows));
-    }
-
-    /** Whether a planet of that name (case-insensitive) exists in the universe. */
-    private function planetNameTaken(int $universe, string $name): bool
-    {
-        return (int) $this->db->selectSingle(
-            'SELECT COUNT(*) AS c FROM %%PLANETS%% WHERE universe = :u AND LOWER(name) = LOWER(:n);',
-            [':u' => $universe, ':n' => $name],
-            'c',
-        ) > 0;
-    }
-
-    /** Local planet name that is not used yet: five draws from the lists, then the last draw with a number (2, 3, ...) appended, max 20 characters. */
-    private function freeLocalPlanetName(int $universe, bool $home): string
-    {
-        $name = self::localPlanetName($home);
-        for ($i = 0; $i < 5 && $this->planetNameTaken($universe, $name); ++$i) {
-            $name = self::localPlanetName($home);
-        }
-        $base = $name;
-        for ($n = 2; $n < 200 && $this->planetNameTaken($universe, $name); ++$n) {
-            $name = mb_substr($base, 0, 20 - strlen((string) $n) - 1) . ' ' . $n;
-        }
-
-        return $name;
+        return self::localPlanetName($home);
     }
 
     /** Renames a planet if the name is valid for the game (no-op otherwise). */
@@ -359,15 +297,10 @@ class BotPersona
         return trim(mb_substr($text, 0, $maxLen));
     }
 
-    /**
-     * True if the LLM answer looks like a refusal/leak instead of in-character text. With `$allowAdmission` (disclosure mode `marked` or
-     * `honest`) "I am an AI" style admissions are fine, only refusals, model names and prompt leaks count.
-     */
-    public static function looksBroken(string $text, bool $allowAdmission = false): bool
+    /** True if the LLM answer looks like a refusal/leak instead of in-character text. */
+    public static function looksBroken(string $text): bool
     {
-        $admission = $allowAdmission ? '' : '|als ki|i am an ai|i\'m an ai|as a bot|ich bin ein bot|ich bin eine ki';
-
-        return $text === '' || preg_match('/\b(as an ai|language model|i cannot|i can\'t assist|sprachmodell|openai|anthropic|chatgpt|system prompt' . $admission . ')\b/i', $text) === 1
+        return $text === '' || preg_match('/\b(as an ai|language model|i cannot|i can\'t assist|als ki|sprachmodell|openai|anthropic|i am an ai|i\'m an ai|as a bot|ich bin ein bot|ich bin eine ki|chatgpt|system prompt)\b/i', $text) === 1
             || preg_match('/gpt-|claude|player_messages|<history>/i', $text) === 1;
     }
 
@@ -430,9 +363,9 @@ class BotPersona
     }
 
     /**
-     * Asks the LLM for nickname candidates and a persona (JSON object: nicknames, bio, tone, quirks, age_hint), at most two attempts. Every
+     * Asks the LLM for a nickname and persona (JSON object: nickname, bio, tone, quirks, age_hint), at most two attempts. Every
      * field is sanitized; fields that fail validation keep the local persona's value. Returns null when the LLM is
-     * unavailable or none of the candidates was usable and free (the caller then generates locally).
+     * unavailable or no usable, still free nickname came back (the caller then generates locally).
      *
      * @return array{nickname: string, persona: array<string, mixed>}|null
      */
@@ -441,7 +374,7 @@ class BotPersona
         $system = 'You create fictional human players for a browser space strategy game. '
             . 'Answer with one strict JSON object only, no markdown.';
         $seed = array_rand(array_flip(self::ARCHETYPES), 2);
-        $prompt = BotPrompts::persona($style, $language === 'de' ? 'German' : 'English', array_values((array) $seed), $this->usedNicknames($universe));
+        $prompt = BotPrompts::persona($style, $language === 'de' ? 'German' : 'English', array_values((array) $seed));
 
         for ($try = 0; $try < 2; ++$try) {
             $text = $this->ask($universe, 0, $system, $prompt, 300);
@@ -455,8 +388,8 @@ class BotPersona
             if (!is_array($data)) {
                 continue;
             }
-            $nick = $this->firstFreeNick($universe, $data);
-            if ($nick === null) {
+            $nick = trim((string) ($data['nickname'] ?? ''));
+            if (!$this->nickAvailable($universe, $nick)) {
                 continue;
             }
             $persona = $this->personaFromLlm($data, $style, $language);
@@ -465,42 +398,6 @@ class BotPersona
         }
 
         return null;
-    }
-
-    /**
-     * First candidate of the LLM answer ("nicknames" list, or the single "nickname") that nickAvailable() accepts; null if none does.
-     *
-     * @param array<string, mixed> $data decoded LLM answer
-     */
-    private function firstFreeNick(int $universe, array $data): ?string
-    {
-        $candidates = is_array($data['nicknames'] ?? null) ? BotPrompts::cleanCandidates($data['nicknames']) : [];
-        if (isset($data['nickname']) && is_string($data['nickname'])) {
-            $candidates[] = trim($data['nickname']);
-        }
-        foreach ($candidates as $nick) {
-            if ($this->nickAvailable($universe, $nick)) {
-                return $nick;
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * Sample of player names in use (up to 40): bots and the newest first, for the LLM avoid list.
-     *
-     * @return list<string>
-     */
-    private function usedNicknames(int $universe): array
-    {
-        $rows = $this->db->select(
-            'SELECT u.username FROM %%USERS%% u LEFT JOIN %%BOT_PLAYERS%% b ON b.user_id = u.id WHERE u.universe = :u '
-            . 'ORDER BY (b.user_id IS NULL), u.id DESC LIMIT ' . self::AVOID_LIMIT . ';',
-            [':u' => $universe],
-        );
-
-        return array_values(array_map(static fn(array $r): string => (string) $r['username'], $rows));
     }
 
     /**
@@ -592,27 +489,20 @@ class BotPersona
         $num = mt_rand(0, 2) === 0 ? (string) mt_rand(1, 99) : (string) mt_rand(1975, 2008);
 
         $nick = match (mt_rand(0, 9)) {
-            0       => $w . $w2,
-            1       => $w . $num,
-            2       => strtolower($w) . '_' . strtolower($w2),
-            3       => $pick(self::FIRST) . $num,
-            4       => strtoupper($w),
-            5       => 'xX' . $w . 'Xx',
-            6       => $pick(self::FIRST) . '_' . $w,
-            7       => $w . '.' . $pick(self::FIRST),
-            8       => strtolower($w) . $num,
+            0 => $w . $w2,
+            1 => $w . $num,
+            2 => strtolower($w) . '_' . strtolower($w2),
+            3 => $pick(self::FIRST) . $num,
+            4 => strtoupper($w),
+            5 => 'xX' . $w . 'Xx',
+            6 => $pick(self::FIRST) . '_' . $w,
+            7 => $w . '.' . $pick(self::FIRST),
+            8 => strtolower($w) . $num,
             default => $pick(self::FIRST) . $w,
         };
 
         if (mt_rand(0, 4) === 0) {
-            $nick = strtr($nick, [
-                'e' => '3',
-                'E' => '3',
-                'o' => '0',
-                'a' => '4',
-                'i' => '1',
-                'l' => '1',
-            ]);
+            $nick = strtr($nick, ['e' => '3', 'E' => '3', 'o' => '0', 'a' => '4', 'i' => '1', 'l' => '1']);
         }
         if (mb_strlen($nick) > self::MAX_NICK) {
             $nick = mb_substr($nick, 0, self::MAX_NICK);
@@ -630,18 +520,18 @@ class BotPersona
     private static function localPersona(string $style, string $language): array
     {
         $typo = match ($style) {
-            'noob'         => 0.06,
-            'jobless'      => 0.03,
+            'noob' => 0.06,
+            'jobless' => 0.03,
             'shift_worker' => 0.025,
-            'lunatic'      => 0.01,
-            default        => 0.02,
+            'lunatic' => 0.01,
+            default => 0.02,
         };
         $tone = match ($style) {
-            'noob'          => 'shy',
-            'lunatic'       => 'enthusiastic',
-            'jobless'       => 'casual',
+            'noob' => 'shy',
+            'lunatic' => 'enthusiastic',
+            'jobless' => 'casual',
             'office_worker' => 'laconic',
-            default         => self::TONES[array_rand(self::TONES)],
+            default => self::TONES[array_rand(self::TONES)],
         };
         if (mt_rand(0, 3) === 0) {
             $tone = self::TONES[array_rand(self::TONES)];
@@ -649,21 +539,21 @@ class BotPersona
         $quirkPool = self::QUIRKS[$language];
         shuffle($quirkPool);
         $age = match ($style) {
-            'noob'          => ['teens', 'early 20s'][mt_rand(0, 1)],
-            'jobless'       => ['early 20s', 'mid 20s', 'late 20s'][mt_rand(0, 2)],
+            'noob' => ['teens', 'early 20s'][mt_rand(0, 1)],
+            'jobless' => ['early 20s', 'mid 20s', 'late 20s'][mt_rand(0, 2)],
             'office_worker' => ['late 20s', '30s', 'mid 30s'][mt_rand(0, 2)],
-            'shift_worker'  => ['30s', '40s'][mt_rand(0, 1)],
-            default         => ['20s', '30s'][mt_rand(0, 1)],
+            'shift_worker' => ['30s', '40s'][mt_rand(0, 1)],
+            default => ['20s', '30s'][mt_rand(0, 1)],
         };
 
         return [
-            'bio'        => mb_substr(self::BIOS[$language][array_rand(self::BIOS[$language])], 0, 140),
-            'tone'       => $tone,
-            'language'   => $language,
-            'quirks'     => array_slice($quirkPool, 0, mt_rand(1, 2)),
-            'age_hint'   => $age,
+            'bio' => mb_substr(self::BIOS[$language][array_rand(self::BIOS[$language])], 0, 140),
+            'tone' => $tone,
+            'language' => $language,
+            'quirks' => array_slice($quirkPool, 0, mt_rand(1, 2)),
+            'age_hint' => $age,
             'play_style' => $style,
-            'typo_rate'  => min(0.1, max(0.0, $typo + mt_rand(-5, 10) / 1000)),
+            'typo_rate' => min(0.1, max(0.0, $typo + mt_rand(-5, 10) / 1000)),
         ];
     }
 

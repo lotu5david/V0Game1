@@ -34,7 +34,7 @@ class LogController extends AbstractAdminController
     public function show(): Response
     {
         $counts = [];
-        foreach ($this->db->select('SELECT `mode`, COUNT(*) AS c FROM %%LOG%% WHERE `universe` = :universe GROUP BY `mode`;', [':universe' => $this->universe()->getEmulated()]) as $row) {
+        foreach ($this->db->select('SELECT `mode`, COUNT(*) AS c FROM %%LOG%% GROUP BY `mode`;') as $row) {
             $counts[(int) $row['mode']] = (int) $row['c'];
         }
 
@@ -122,10 +122,9 @@ class LogController extends AbstractAdminController
         $logid = $this->input()->int('id');
         $sql = "SELECT l.*, u_a.`username` as admin_username FROM %%LOG%% AS l
         LEFT JOIN %%USERS%% AS u_a ON u_a.`id` = l.`admin`
-        WHERE l.`id` = :logid AND l.`universe` = :universe;";
+        WHERE l.`id` = :logid;";
         $result = $this->db->selectSingle($sql, [
-            ':logid'    => $logid,
-            ':universe' => $this->universe()->getEmulated(),
+            ':logid' => $logid,
         ]);
 
         if (empty($result)) {
@@ -149,19 +148,19 @@ class LogController extends AbstractAdminController
         $this->collectNestedLogRows($LogArray, $Wrapper, $conf_before, $conf_after);
 
         return $this->render('admin/LogDetail.html.twig', [
-            'LogArray'    => $LogArray,
-            'admin'       => $result['admin_username'],
-            'target'      => $result['universe'],
-            'id'          => $result['id'],
-            'time'        => $this->viewHelpers()->formatDate($LNG['php_tdformat'], $result['time'], $USER['timezone']),
-            'log_info'    => $LNG['log_info'],
-            'log_admin'   => $LNG['log_admin'],
-            'log_time'    => $LNG['log_time'],
-            'log_target'  => $LNG['log_universe'],
-            'log_id'      => $LNG['log_id'],
-            'log_element' => $LNG['log_element'],
-            'log_old'     => $LNG['log_old'],
-            'log_new'     => $LNG['log_new'],
+            'LogArray'     => $LogArray,
+            'admin'        => $result['admin_username'],
+            'target'       => $result['universe'],
+            'id'           => $result['id'],
+            'time'         => $this->viewHelpers()->formatDate($LNG['php_tdformat'], $result['time'], $USER['timezone']),
+            'log_info'     => $LNG['log_info'],
+            'log_admin'    => $LNG['log_admin'],
+            'log_time'     => $LNG['log_time'],
+            'log_target'   => $LNG['log_universe'],
+            'log_id'       => $LNG['log_id'],
+            'log_element'  => $LNG['log_element'],
+            'log_old'      => $LNG['log_old'],
+            'log_new'      => $LNG['log_new'],
         ]);
     }
 
@@ -306,8 +305,8 @@ class LogController extends AbstractAdminController
         $USER = $this->state->USER;
         $db = $this->db;
         $result = $db->select("SELECT l.id, l.admin, l.time, l.universe, l.target,u_a.username as"
-            . " admin_username FROM %%LOG%% as l LEFT JOIN %%USERS%% as u_a ON  u_a.id = l.admin WHERE mode = 3 AND l.universe = :universe"
-            . " ORDER BY id DESC", [':universe' => $this->universe()->getEmulated()]);
+            . " admin_username FROM %%LOG%% as l LEFT JOIN %%USERS%% as u_a ON  u_a.id = l.admin WHERE mode = 3"
+            . " ORDER BY id DESC");
 
         if (empty($result)) {
             return $this->renderList([], 'settings', 'log_target_universe');
@@ -349,7 +348,7 @@ class LogController extends AbstractAdminController
              as target_username, p.galaxy as target_galaxy, p.system as target_system, p.planet as target_planet,
              u_a.username as admin_username FROM %%LOG%% as l LEFT JOIN %%USERS%% as u_a ON  u_a.id = l.admin
              LEFT JOIN %%PLANETS%% as p ON p.id = l.target LEFT JOIN %%USERS%% as u_t ON u_t.id = p.id_owner
-             WHERE mode = 2 AND l.universe = :universe ORDER BY id DESC", [':universe' => $this->universe()->getEmulated()]);
+             WHERE mode = 2 ORDER BY id DESC");
         if (empty($result)) {
             return $this->renderList([], 'planet', 'log_target_planet');
         }
@@ -362,7 +361,7 @@ class LogController extends AbstractAdminController
                 'target_uni' => $LogRow['universe'],
                 'target'     => '[' . $LogRow['target_galaxy'] . ':' . $LogRow['target_system'] . ':'
                     . $LogRow['target_planet'] . '] -> ' . $LogRow['target_username'],
-                'time' => $this->viewHelpers()->formatDate($LNG['php_tdformat'], $LogRow['time'], $USER['timezone']),
+                'time'       => $this->viewHelpers()->formatDate($LNG['php_tdformat'], $LogRow['time'], $USER['timezone']),
             ];
         }
 
@@ -382,8 +381,8 @@ class LogController extends AbstractAdminController
              as target_username, u_a.username as admin_username FROM %%LOG%% as l 
              LEFT JOIN %%USERS%% as u_a ON  u_a.id = l.admin 
              LEFT JOIN %%USERS%% as u_t ON u_t.id = l.target 
-             WHERE mode = 1 AND l.universe = :universe
-             ORDER BY l.id DESC", [':universe' => $this->universe()->getEmulated()]);
+             WHERE mode = 1 
+             ORDER BY l.id DESC");
 
         if (empty($result)) {
             return $this->renderList([], 'player', 'log_target_user');
@@ -413,8 +412,8 @@ class LogController extends AbstractAdminController
         $USER = $this->state->USER;
         $db = $this->db;
         $result = $db->select("SELECT DISTINCT l.id, l.admin, l.target, l.time, l.universe,u_a.username
-             as admin_username FROM %%LOG%% as l LEFT JOIN %%USERS%% as u_a ON  u_a.id = l.admin WHERE mode = 4 AND l.universe = :universe
-            ORDER BY l.id DESC;", [':universe' => $this->universe()->getEmulated()]);
+             as admin_username FROM %%LOG%% as l LEFT JOIN %%USERS%% as u_a ON  u_a.id = l.admin WHERE mode = 4
+            ORDER BY l.id DESC;");
         if (empty($result)) {
             return $this->renderList([], 'present', 'log_target_user');
         }
@@ -445,9 +444,9 @@ class LogController extends AbstractAdminController
         FROM %%LOG%% AS l
         LEFT JOIN %%USERS%% AS u_a ON u_a.`id` = l.`admin`
         LEFT JOIN %%ALLIANCE%% AS a ON a.`id` = l.`target`
-        WHERE mode = 6 AND l.`universe` = :universe
+        WHERE mode = 6
         ORDER BY l.`id` DESC;";
-        $result = $this->db->select($sql, [':universe' => $this->universe()->getEmulated()]);
+        $result = $this->db->select($sql);
 
         if (empty($result)) {
             return $this->renderList([], 'alliance', 'log_target_alliance');

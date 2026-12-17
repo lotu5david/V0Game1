@@ -41,9 +41,9 @@ class PhalanxController extends AbstractGameController
         $this->setWindow('popup');
         $this->addScript('phalanx.js');
 
-        $Galaxy = $this->input()->int('galaxy');
-        $System = $this->input()->int('system');
-        $Planet = $this->input()->int('planet');
+        $Galaxy 			= $this->input()->int('galaxy');
+        $System 			= $this->input()->int('system');
+        $Planet 			= $this->input()->int('planet');
 
         if ($PLANET[$this->elements()->column(RESOURCE_DEUT)] < PHALANX_DEUTERIUM) {
             return $this->messageResponse($LNG['px_no_deuterium']);
@@ -63,36 +63,17 @@ class PhalanxController extends AbstractGameController
         $fleetTableObj->setPhalanxMode();
         $fleetTableObj->setUser($TargetInfo['id_owner']);
         $fleetTableObj->setPlanet($TargetInfo['id']);
-        $fleetTable = $this->withArrivalTimestamps($fleetTableObj->renderTable(true), (string) $USER['timezone']);
+        $fleetTable	=  $fleetTableObj->renderTable(true);
 
         return $this->render('game/page.phalanx.default.html.twig', [
-            'galaxy'      => $Galaxy,
-            'system'      => $System,
-            'planet'      => $Planet,
-            'name'        => $TargetInfo['name'],
-            'fleetTable'  => $fleetTable,
-            'colors'      => $USER['colors'],
-            'phalanxCost' => PHALANX_DEUTERIUM,
-            'servertime'  => $this->viewHelpers()->formatDate("M D d H:i:s", $this->state->runtime->timestamp, $USER['timezone']),
+            'galaxy'  		=> $Galaxy,
+            'system'  		=> $System,
+            'planet'   		=> $Planet,
+            'name'    		=> $TargetInfo['name'],
+            'fleetTable'	=> $fleetTable,
+            'colors'		=> $USER['colors'],
+            'servertime'    => $this->viewHelpers()->formatDate("M D d H:i:s", $this->state->runtime->timestamp, $USER['timezone']),
         ]);
-    }
-
-    /**
-     * Adds formatted player-timezone arrival timestamps (HH:MM:SS and ISO-8601) to each phalanx fleet row for copy-to-clipboard ergonomics.
-     *
-     * @param array<int|string, array<string, mixed>> $fleetTable
-     * @return array<int|string, array<string, mixed>>
-     */
-    private function withArrivalTimestamps(array $fleetTable, string $timezone): array
-    {
-        foreach ($fleetTable as &$row) {
-            $ts = (int) ($row['returntime'] ?? 0);
-            $row['arrivalHms'] = $ts > 0 ? $this->viewHelpers()->formatDate('H:i:s', $ts, $timezone) : '';
-            $row['arrivalIso'] = $ts > 0 ? $this->viewHelpers()->formatDate('Y-m-d\TH:i:s', $ts, $timezone) : '';
-        }
-        unset($row);
-
-        return $fleetTable;
     }
 
     /**
@@ -109,11 +90,11 @@ class PhalanxController extends AbstractGameController
 		AND galaxy = :galaxy AND system = :system AND planet = :planet AND planet_type = :type;";
 
         $TargetInfo = $db->selectSingle($sql, [
-            ':universe' => $this->universe()->current(),
-            ':galaxy'   => $Galaxy,
-            ':system'   => $System,
-            ':planet'   => $Planet,
-            ':type'     => 1,
+            ':universe'	=> $this->universe()->current(),
+            ':galaxy'	=> $Galaxy,
+            ':system'	=> $System,
+            ':planet'	=> $Planet,
+            ':type'		=> 1,
         ]);
 
         if (empty($TargetInfo)) {
@@ -127,9 +108,9 @@ class PhalanxController extends AbstractGameController
             WHERE u.universe = :universe AND id = :id_owner;";
 
         $TargetUser = $db->selectSingle($sql, [
-            ':statTypeUser' => 1,
-            ':universe'     => $this->universe()->current(),
-            ':id_owner'     => $TargetInfo['id_owner'],
+            ':statTypeUser'     => 1,
+            ':universe'			=> $this->universe()->current(),
+            ':id_owner'			=> $TargetInfo['id_owner'],
         ]);
 
         if (empty($TargetUser) || !$this->fleetFunctions()->allowPhalanx($Galaxy, $System, $TargetUser)) {
@@ -148,7 +129,7 @@ class PhalanxController extends AbstractGameController
 
         // the scan is only paid when it is possible; the guard keeps parallel scans from spending the same deuterium twice
         $db->update('UPDATE %%PLANETS%% SET deuterium = deuterium - :cost WHERE id = :planetID AND deuterium >= :cost;', [
-            ':cost'     => PHALANX_DEUTERIUM,
+            ':cost' => PHALANX_DEUTERIUM,
             ':planetID' => $PLANET['id'],
         ]);
         if ($db->rowCount() !== 1) {

@@ -24,9 +24,9 @@ class AllianceRepository
             WHERE ally_id = :AllianceID;";
 
     public function __construct(
-        protected Database       $db,
+        protected Database $db,
         protected ConfigRegistry $configs,
-        protected Singleton      $state,
+        protected Singleton $state,
     ) {}
 
     /**
@@ -40,7 +40,7 @@ class AllianceRepository
 
         return $this->db->selectSingle($sql, [
             ':allianceId' => $allianceId,
-            ':universe'   => $this->universe()->current(),
+            ':universe' => $this->universe()->current(),
         ]) ?: null;
     }
 
@@ -50,8 +50,16 @@ class AllianceRepository
      */
     public function hasOpenApplication(int $userId): bool
     {
-        $sql = 'SELECT a.`id` FROM %%ALLIANCE_REQUEST%% r INNER JOIN %%ALLIANCE%% a ON a.`id` = r.`allianceID` WHERE r.`userId` = :userId LIMIT 1;';
-        $allianceId = $this->db->selectSingle($sql, [':userId' => $userId], 'id');
+        $db = $this->db;
+        $sql = "SELECT `allianceID` FROM %%ALLIANCE_REQUEST%% WHERE userId = :userId;";
+        $requestAllianceId = $db->selectSingle($sql, [
+            ':userId' => $userId,
+        ], 'allianceID');
+
+        $sql = "SELECT `id` FROM %%ALLIANCE%% WHERE `id` = :requestAllianceId;";
+        $allianceId = $db->selectSingle($sql, [
+            ':requestAllianceId' => $requestAllianceId,
+        ], 'id');
 
         return !empty($allianceId);
     }
@@ -93,7 +101,7 @@ class AllianceRepository
 			WHERE id_owner = :userId AND stat_type = :statType';
 
         return $this->db->selectSingle($sql, [
-            ':userId'   => $userId,
+            ':userId' => $userId,
             ':statType' => 1,
         ], 'total_points');
     }
@@ -248,7 +256,7 @@ class AllianceRepository
 
             return $db->select($sql, [
                 ':allianceId' => $ownAllyId,
-                ':id'         => $targetAllyId,
+                ':id' => $targetAllyId,
             ]);
         }
 

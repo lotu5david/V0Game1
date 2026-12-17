@@ -23,9 +23,9 @@ class MarketManager
     use \App\Game\Core\GameUtilities;
 
     public function __construct(
-        protected \App\Game\Core\Database       $db,
+        protected \App\Game\Core\Database $db,
         protected \App\Game\Core\ConfigRegistry $configs,
-        protected \App\Game\Core\Singleton      $state,
+        protected \App\Game\Core\Singleton $state,
     ) {}
 
     public const REFERENCE_DECIMALS = 2;
@@ -80,7 +80,7 @@ class MarketManager
         }
 
         $this->_storedRatios = [
-            'metDeutRatio'  => (float) ($ratios['metDeutRatio'] ?? 3.0),
+            'metDeutRatio' => (float) ($ratios['metDeutRatio'] ?? 3.0),
             'crysDeutRatio' => (float) ($ratios['crysDeutRatio'] ?? 2.0),
         ];
 
@@ -132,8 +132,8 @@ class MarketManager
 			WHERE universeId = :universe';
         $db->update($sql, [
             ':universe' => $this->universe()->current(),
-            ':md'       => $this->_pairRatios['md'],
-            ':cd'       => $this->_pairRatios['cd'],
+            ':md' => $this->_pairRatios['md'],
+            ':cd' => $this->_pairRatios['cd'],
         ]);
     }
 
@@ -175,13 +175,13 @@ class MarketManager
 
         $trades = $db->select($sql, [
             ':exprestype' => $expectedrestype,
-            ':universe'   => $this->universe()->current(),
+            ':universe' => $this->universe()->current(),
         ]);
 
         if (empty($trades)) {
             $trades [] = [
                 'amount' => $this->getDefaultRatio($expectedrestype),
-                'metal'  => $this->getDefaultRatio($this->_restype_metal),
+                'metal' => $this->getDefaultRatio($this->_restype_metal),
             ];
         }
 
@@ -216,12 +216,12 @@ class MarketManager
 
         $trades = $db->select($sql, [
             ':exprestype' => $expectedrestype,
-            ':universe'   => $this->universe()->current(),
+            ':universe' => $this->universe()->current(),
         ]);
 
         if (empty($trades)) {
             $trades [] = [
-                'amount'  => $this->getDefaultRatio($expectedrestype),
+                'amount' => $this->getDefaultRatio($expectedrestype),
                 'crystal' => $this->getDefaultRatio($this->_restype_crystal),
             ];
         }
@@ -257,12 +257,12 @@ class MarketManager
 
         $trades = $db->select($sql, [
             ':exprestype' => $expectedrestype,
-            ':universe'   => $this->universe()->current(),
+            ':universe' => $this->universe()->current(),
         ]);
 
         if (empty($trades)) {
             $trades [] = [
-                'amount'    => $this->getDefaultRatio($expectedrestype),
+                'amount' => $this->getDefaultRatio($expectedrestype),
                 'deuterium' => $this->getDefaultRatio($this->_restype_deuterium),
             ];
         }
@@ -281,7 +281,7 @@ class MarketManager
         }
 
         $allTrades = [
-            'metal'     => 0,
+            'metal' => 0,
             'deuterium' => 0,
         ];
 
@@ -355,7 +355,7 @@ class MarketManager
             return $this->_cdVolume;
         }
         $allTrades = [
-            'crystal'   => 0,
+            'crystal' => 0,
             'deuterium' => 0,
         ];
 
@@ -420,8 +420,8 @@ class MarketManager
         $ratios = $this->getAllTradeRatios();
 
         return [
-            'metal'     => $ratios['md'],
-            'crystal'   => $ratios['cd'],
+            'metal' => $ratios['md'],
+            'crystal' => $ratios['cd'],
             'deuterium' => 1.0,
         ];
     }
@@ -449,8 +449,8 @@ class MarketManager
         }
 
         return [
-            'metal'     => round($ratios['metal'] / $baseline, self::REFERENCE_DECIMALS),
-            'crystal'   => round($ratios['crystal'] / $baseline, self::REFERENCE_DECIMALS),
+            'metal' => round($ratios['metal'] / $baseline, self::REFERENCE_DECIMALS),
+            'crystal' => round($ratios['crystal'] / $baseline, self::REFERENCE_DECIMALS),
             'deuterium' => round($ratios['deuterium'] / $baseline, self::REFERENCE_DECIMALS),
         ];
     }
@@ -458,7 +458,8 @@ class MarketManager
     /**
      * Converts a metal/crystal/deuterium amount into its value in deuterium, rounded up.
      *
-     * @param array<mixed> $input amounts keyed 'metal', 'crystal', 'deuterium' (missing keys count as 0)
+     * @param array ['metal' => x, 'crystal' => y, 'deuterium' => z]
+     * @param array<mixed> $input
      * round AND int-cast because only int-cast just cuts off decimals
      */
     public function convertToDeut(array $input): int
@@ -480,13 +481,14 @@ class MarketManager
     /**
      * Like convertToDeut(), but the amounts are keyed by resource id (901, 902, 903).
      *
-     * @param array<mixed> $input amounts keyed 901, 902, 903
+     * @param array [901, 902, 903] mkd *
+     * @param array<mixed> $input
      */
     public function convertToDeutNumeric(array $input): int
     {
         $output = [
-            'metal'     => $input[901],
-            'crystal'   => $input[902],
+            'metal' => $input[901],
+            'crystal' => $input[902],
             'deuterium' => $input[903],
         ];
 
@@ -496,8 +498,7 @@ class MarketManager
     /**
      * Converts an expedition resource amount (type 1 metal, 2 crystal, 3 deuterium) into deuterium value.
      *
-     * @param int $expResType 1, 2 or 3, matching exp_res_type
-     * @param float $expResAmount
+     * @param int [1, 2, 3] mkd - matching exp_res_type
      */
     public function convertExpResTypeToDeut(int $expResType, float $expResAmount): int
     {
@@ -527,7 +528,7 @@ class MarketManager
      * 		202 => 5, // kt?
      * 		203 => 4, // gt?
      * ]
-     * @return int the value in metal standard units (MSE), or the score when $useScore is true
+     * @return int | default: MSE. $useScore = true: score
      */
     public function getFleetValue(array $fleetArray, bool $useScore = false): int
     {
@@ -567,8 +568,8 @@ class MarketManager
 				LEFT JOIN %%STATPOINTS%% s ON s.`id_owner` = u.`id` AND s.`stat_type` = 1
 				WHERE u.`id` = :playerID AND u.`universe` = :universe;";
         $query = $db->selectSingle($sql, [
-            ':universe' => $this->universe()->current(),
-            ':playerID' => $playerid,
+            ':universe'	=> $this->universe()->current(),
+            ':playerID'	=> $playerid,
         ]);
 
         if (!$query) {
@@ -581,9 +582,8 @@ class MarketManager
     /**
      * Checks whether a trade looks like push trading (one side gets far more value), using scores and tolerance.
      *
-     * @param int $offer metal standard units
-     * @param int $ask metal standard units
-     * @param int $fleetScore optional: check if fleet size is push-relevant
+     * @param $offer & $ask: suggest metal standard units
+     * @param fleetarray optional: check if fleet size is push-relevant
      * @return bool
      */
     public function isPush(int $offer, int $ask, int $sellerId, int $buyerId, int $fleetScore = 0): bool

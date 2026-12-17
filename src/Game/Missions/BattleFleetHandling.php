@@ -1,5 +1,7 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
 /**
  *  2Moons
  *   by Jan-Otto Kröpke 2009-2016
@@ -19,6 +21,10 @@ namespace App\Game\Missions;
 
 use App\Game\Enum\Mission;
 use App\Game\BattleEngine\BattleFleet;
+use App\Game\Assembly\BlueprintCombatBridge;
+use App\Game\Assembly\BlueprintCombatMapper;
+use App\Game\Assembly\DatabaseUnitInventory;
+use App\Game\Core\UniverseRuleset;
 use OutOfRangeException;
 
 /**
@@ -27,6 +33,10 @@ use OutOfRangeException;
  */
 trait BattleFleetHandling
 {
+    private int $blueprintNextTempId = BlueprintCombatMapper::TEMP_ID_BASE;
+
+    private ?BlueprintCombatBridge $blueprintCombat = null;
+
     /**
      * Collects the fleets of the fight: the attacking fleets (the whole ACS group, deleting the group), the fleets holding at the
      * target that arrived before, and the planet's own ships and defense as fleet 0; and the current fleet state of every
@@ -53,18 +63,27 @@ trait BattleFleetHandling
         if (!isset($currentTotalFleetState[$targetUser['id']])) {
             $currentTotalFleetState[$targetUser['id']] = $this->fleetFunctions()->calculateCurrentTotalFleetState($targetUser['id']);
         }
+        $planetUnits = $this->planetBattleUnits($targetPlanet);
+        $planetOverrides = [];
+        if ($this->usesNewEconomyCombat($targetUser)) {
+            $mapped = $this->blueprintCombat()->mapPlanet((int) $targetPlanet['id'], $this->blueprintNextTempId);
+            $this->blueprintNextTempId = $mapped['next_id'];
+            $planetUnits = $mapped['units'];
+            $planetOverrides = $mapped['table'];
+        }
         $fleetDefend[0] = new BattleFleet(
             0,
             $targetUser,
-            $this->planetBattleUnits($targetPlanet),
+            $planetUnits,
             [
-                'start_galaxy' => $targetPlanet['galaxy'],
-                'start_system' => $targetPlanet['system'],
-                'start_planet' => $targetPlanet['planet'],
-                'start_type'   => $targetPlanet['planet_type'],
+                'start_galaxy'    => $targetPlanet['galaxy'],
+                'start_system'    => $targetPlanet['system'],
+                'start_planet'    => $targetPlanet['planet'],
+                'start_type'      => $targetPlanet['planet_type'],
             ],
             $currentTotalFleetState[$targetUser['id']],
         );
+        $fleetDefend[0]->statOverrides = $planetOverrides;
 
         $setup = new BattleSetup();
         $setup->fleetAttack = $fleetAttack;
@@ -92,7 +111,7 @@ trait BattleFleetHandling
         if ($this->_fleet['group'] != 0) {
             $sql = "DELETE FROM %%AKS%% WHERE `id` = :acsId;";
             $db->delete($sql, [
-                ':acsId' => $this->_fleet['group'],
+                ':acsId'    => $this->_fleet['group'],
             ]);
 
             $acsQuery = $db->qb()
@@ -135,10 +154,10 @@ trait BattleFleetHandling
             AND `stay_time` >= :timeStamp FOR UPDATE;";
 
         return $this->db->select($sql, [
-            ':mission'    => Mission::Hold->value,
-            ':fleetEndId' => $this->_fleet['end_id'],
-            ':timeStamp'  => $this->_fleet['arrival_time'],
-            ':acsFleetId' => $attackerId,
+            ':mission'      => Mission::Hold->value,
+            ':fleetEndId'   => $this->_fleet['end_id'],
+            ':timeStamp'    => $this->_fleet['arrival_time'],
+            ':acsFleetId'   => $attackerId,
         ]);
     }
 
@@ -159,15 +178,24 @@ trait BattleFleetHandling
 
             $sql = "SELECT * FROM %%USERS%% WHERE `id` = :userId;";
             $player = $this->db->selectSingle($sql, [
-                ':userId' => $fleetDetail['owner'],
+                ':userId'   => $fleetDetail['owner'],
             ]);
 
+            $units = $this->fleetFunctions()->unserialize($fleetDetail['ships']);
+            $overrides = [];
+            if ($this->usesNewEconomyCombat($player)) {
+                $mapped = $this->blueprintCombat()->mapFleet((int) $fleetID, $this->blueprintNextTempId);
+                $this->blueprintNextTempId = $mapped['next_id'];
+                $units = $mapped['units'];
+                $overrides = $mapped['table'];
+            }
             $fleets[$fleetID] = new BattleFleet(
                 $fleetID,
                 $player,
-                $this->fleetFunctions()->unserialize($fleetDetail['ships']),
+                $units,
                 $fleetDetail,
             );
+            $fleets[$fleetID]->statOverrides = $overrides;
 
             if (!isset($currentTotalFleetState[$fleetDetail['owner']])) {
                 $currentTotalFleetState[$fleetDetail['owner']] = $this->fleetFunctions()->calculateCurrentTotalFleetState($fleetDetail['owner']);
@@ -207,6 +235,12 @@ trait BattleFleetHandling
      */
     protected function applyLosses(BattleSetup $setup, string $reportID): void
     {
+        if ($this->usesNewEconomyCombat()) {
+            $this->applyNewEconomyLosses($setup, $reportID);
+
+            return;
+        }
+
         $e = $this->elements();
 
         foreach ($setup->fleetAttack as $fleetID => $fleet) {
@@ -245,15 +279,15 @@ trait BattleFleetHandling
                 WHERE `id` = :fleetId;';
 
             $db->delete($sql, [
-                ':fleetId' => $fleetID,
+                ':fleetId'  => $fleetID,
             ]);
         }
 
         $sql = 'UPDATE %%LOG_FLEETS%% SET `report_id` = :reportId, `status` = :fleetState WHERE `id` = :fleetId;';
         $db->update($sql, [
-            ':reportId'   => $reportID,
-            ':fleetId'    => $fleetID,
-            ':fleetState' => FLEET_DESTROYED,
+            ':reportId'     => $reportID,
+            ':fleetId'      => $fleetID,
+            ':fleetState'   => FLEET_DESTROYED,
         ]);
     }
 
@@ -268,6 +302,10 @@ trait BattleFleetHandling
      */
     private function saveFleetSurvivors(int|string $fleetID, BattleFleet $fleet, string $reportID): bool
     {
+        if ($this->usesNewEconomyCombat()) {
+            return $this->saveNewEconomyFleetSurvivors((int) $fleetID, $reportID);
+        }
+
         $db = $this->db;
         $fleetArray = '';
         $totalCount = 0;
@@ -294,15 +332,101 @@ trait BattleFleetHandling
                 WHERE f.`id` = :fleetId AND l.`id` = :fleetId;";
 
             $db->update($sql, [
-                ':fleetData'  => substr($fleetArray, 0, -1),
-                ':fleetCount' => $totalCount,
-                ':fleetId'    => $fleetID,
-                ':reportId'   => $reportID,
+                ':fleetData'    => substr($fleetArray, 0, -1),
+                ':fleetCount'   => $totalCount,
+                ':fleetId'      => $fleetID,
+                ':reportId'     => $reportID,
             ]);
 
             return false;
         }
 
         throw new OutOfRangeException("Negative Fleet amount ....");
+    }
+    private function usesNewEconomyCombat(?array $user = null): bool
+    {
+        $universe = (int) ($user['universe'] ?? $this->_fleet['universe'] ?? 0);
+
+        return UniverseRuleset::for($universe)->hasNewEconomy();
+    }
+
+    private function blueprintCombat(): BlueprintCombatBridge
+    {
+        return $this->blueprintCombat ??= new BlueprintCombatBridge(new DatabaseUnitInventory($this->db));
+    }
+
+    /**
+     * Test hook: inject an in-memory inventory so losses can be split without a live DB.
+     */
+    public function setBlueprintCombatBridge(BlueprintCombatBridge $bridge): void
+    {
+        $this->blueprintCombat = $bridge;
+    }
+
+    /**
+     * Deletes lost instance rows and updates fleet ship counts. Does not write
+     * temporary ids onto planet element columns. Survivors stay one row each.
+     */
+    private function applyNewEconomyLosses(BattleSetup $setup, string $reportID): void
+    {
+        $bridge = $this->blueprintCombat();
+        $planetId = (int) ($this->_fleet['end_id'] ?? 0);
+
+        foreach ($setup->fleetAttack as $fleetID => $fleet) {
+            $bridge->applyLosses($fleet);
+            if ($this->saveFleetSurvivors($fleetID, $fleet, $reportID)) {
+                unset($setup->fleetAttack[$fleetID]);
+            }
+        }
+
+        foreach ($setup->fleetDefend as $fleetID => $fleet) {
+            $applied = $bridge->applyLosses($fleet);
+            if ($fleetID != 0) {
+                if ($this->saveFleetSurvivors($fleetID, $fleet, $reportID)) {
+                    unset($setup->fleetDefend[$fleetID]);
+                }
+                continue;
+            }
+            $lostTurrets = (int) ($applied['turrets_lost'] ?? 0);
+            if ($lostTurrets > 0 && $planetId > 0) {
+                $this->db->update(
+                    'UPDATE %%PLANETS%% SET `field_current` = GREATEST(0, `field_current` - :lost) WHERE `id` = :id;',
+                    [
+                        ':lost' => $lostTurrets,
+                        ':id' => $planetId,
+                    ],
+                );
+            }
+        }
+    }
+    /**
+     * Persist ship_amount from remaining ship_units. The ships string is left empty
+     * so temporary combat ids never become a player-visible or landing payload.
+     */
+    private function saveNewEconomyFleetSurvivors(int $fleetID, string $reportID): bool
+    {
+        $db = $this->db;
+        $totalCount = count($this->blueprintCombat()->inventory()->listInFleet($fleetID));
+        if ($totalCount == 0) {
+            $this->destroyFleet($fleetID, $reportID);
+
+            return true;
+        }
+
+        $sql = "UPDATE %%FLEETS%% f, %%LOG_FLEETS%% l SET
+            f.`ships` = :fleetData,
+            f.`ship_amount` = :fleetCount,
+            l.`ships` = :fleetData,
+            l.`ship_amount` = :fleetCount,
+            l.`report_id` = :reportId
+            WHERE f.`id` = :fleetId AND l.`id` = :fleetId;";
+        $db->update($sql, [
+            ':fleetData' => '',
+            ':fleetCount' => $totalCount,
+            ':fleetId' => $fleetID,
+            ':reportId' => $reportID,
+        ]);
+
+        return false;
     }
 }

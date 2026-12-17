@@ -1,5 +1,7 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
 namespace App\Game\Core\Player;
 
 use App\Game\Enum\PlanetType;
@@ -10,6 +12,9 @@ use App\Game\Core\ConfigRegistry;
 use App\Game\Core\Language;
 use App\Game\Core\Singleton;
 use App\Game\Core\GameUtilities;
+use App\Game\Core\UniverseRuleset;
+use App\Game\Economy\NewEconomyOpening;
+use App\Game\Colonisation\ColonisationPolicy;
 
 /**
  * Creates and deletes planets and moons. Collaborators: PlanetPositions (slot validation),
@@ -21,18 +26,14 @@ class PlanetManager
     use GameUtilities;
 
     public function __construct(
-        protected Database       $db,
+        protected Database $db,
         protected ConfigRegistry $configs,
-        protected Singleton      $state,
+        protected Singleton $state,
     ) {}
-
-    /** @var array<string, array<int, array<string, mixed>>> process-level cache of planet_data by cache key */
-    private static array $planetDataCache = [];
 
     /**
      * Position-band planet data (size, temperature, resource bonus per planet position): the generic rows
-     * (universe 0) overridden per position by the rows of the current universe. Cached in `var/game/` per
-     * database, prefix and universe; invalidated by ConfigPlanetsController and Maintenance::clearCache().
+     * (universe 0) overridden per position by the rows of the current universe.
      *
      * @return array<int, array> rows of planet_data, re-indexed from 0
      */
@@ -40,62 +41,40 @@ class PlanetManager
     {
         $db = $this->db;
         $currentUniverse = (int) $this->universe()->current();
-        $cacheKey = md5($db->getDatabaseName() . '|' . $db->getTablePrefix() . '|' . $currentUniverse);
-        if (isset(self::$planetDataCache[$cacheKey])) {
-            return self::$planetDataCache[$cacheKey];
-        }
-        $cacheFile = $this->state->runtime->cachePath . 'cache.planet-data-' . $cacheKey . '.php';
-        if (is_file($cacheFile) && is_readable($cacheFile)) {
-            $cached = include $cacheFile;
-            if (is_array($cached)) {
-                return self::$planetDataCache[$cacheKey] = $cached;
-            }
-        }
 
-        $planetDataBackend = $this->loadPlanetDataFromDb($currentUniverse);
-        \App\Runtime\SafeFile::write($cacheFile, '<?php return ' . var_export($planetDataBackend, true) . ';');
-        if (function_exists('opcache_invalidate')) {
-            opcache_invalidate($cacheFile, true);
-        }
-
-        return self::$planetDataCache[$cacheKey] = $planetDataBackend;
-    }
-
-    /**
-     * Queries `PLANET_DATA` for universe 0 and `$universe`, overriding generic positions with universe-specific rows.
-     *
-     * @return array<int, array<string, mixed>>
-     */
-    private function loadPlanetDataFromDb(int $universe): array
-    {
-        $rows = $this->db->select('SELECT * FROM %%PLANET_DATA%% WHERE universe IN (0, :universe)', [':universe' => $universe]);
-        $byPosition = [];
+        // the generic rows (universe 0) and the ones of this universe in one query
+        $sql = "SELECT * FROM %%PLANET_DATA%% WHERE universe IN (0, :universe)";
+        $rows = $db->select($sql, [
+            ':universe' => $currentUniverse,
+        ]);
+        $planetDataBackend = [];
+        $planetDataBackend_universe = [];
         foreach ($rows as $row) {
             if ((int) $row['universe'] === 0) {
-                $byPosition[$row['planet_position']] = $row;
+                $planetDataBackend[] = $row;
             }
-        }
-        foreach ($rows as $row) {
-            if ((int) $row['universe'] === $universe) {
-                $byPosition[$row['planet_position']] = $row;
+            if ((int) $row['universe'] === $currentUniverse) {
+                $planetDataBackend_universe[] = $row;
             }
         }
 
-        return array_values($byPosition);
-    }
-
-    /** Clears the cached planet_data for one universe (called after admin edits). */
-    public function invalidatePlanetDataCache(int $universe): void
-    {
-        $cacheKey = md5($this->db->getDatabaseName() . '|' . $this->db->getTablePrefix() . '|' . $universe);
-        unset(self::$planetDataCache[$cacheKey]);
-        $cacheFile = $this->state->runtime->cachePath . 'cache.planet-data-' . $cacheKey . '.php';
-        if (is_file($cacheFile)) {
-            @unlink($cacheFile);
-            if (function_exists('opcache_invalidate')) {
-                opcache_invalidate($cacheFile, true);
-            }
+        // Step 1: Re-index generic array by `planet_position`
+        $genericByPosition = [];
+        foreach ($planetDataBackend as $entry) {
+            $genericByPosition[$entry['planet_position']] = $entry;
         }
+
+        // Step 2: Replace entries in the indexed array with specific entries based on `planet_position`
+        foreach ($planetDataBackend_universe as $specificEntry) {
+            $positionSorted = $specificEntry['planet_position'];
+            // If the position exists in the generic array, replace it
+            $genericByPosition[$positionSorted] = $specificEntry;
+        }
+
+        // Step 3: Re-index the array by resetting the keys to a numeric index if needed
+        $planetDataBackend = array_values($genericByPosition);
+
+        return $planetDataBackend;
     }
 
     /**
@@ -119,14 +98,14 @@ class PlanetManager
      * @throws Exception when the position is outside the universe or already taken
      */
     public function createPlanet(
-        int     $galaxy,
-        int     $system,
-        int     $planet,
-        int     $universe,
-        int     $userId,
-        ?string $name      = null,
-        bool    $isHome    = false,
-        int     $authlevel = 0,
+        int $galaxy,
+        int $system,
+        int $planet,
+        int $universe,
+        int $userId,
+        ?string $name = null,
+        bool $isHome = false,
+        int $authlevel = 0,
     ): int {
         $this->assertPositionUsable($universe, $galaxy, $system, $planet);
         $db = $this->db;
@@ -164,6 +143,7 @@ class PlanetManager
             [$imageName, $diameter, $maxFields, $minTemperature, $maxTemperature],
             $config,
             [$metalBonusPercent, $crystalBonusPercent, $deuteriumBonusPercent],
+            $isHome,
         )), $isHome, $maxFields, $userId);
     }
 
@@ -175,34 +155,44 @@ class PlanetManager
      * @param array<int, mixed> $bonus [metal, crystal, deuterium] bonus percent
      * @return array<string, mixed> insert parameters
      */
-    private function newPlanetParams(?string $name, int $universe, int $userId, array $pos, array $body, Config $config, array $bonus): array
+    private function newPlanetParams(?string $name, int $universe, int $userId, array $pos, array $body, Config $config, array $bonus, bool $isHome = false): array
     {
         [$galaxy, $system, $planet] = $pos;
         [$imageName, $diameter, $maxFields, $minTemperature, $maxTemperature] = $body;
         [$metalBonusPercent, $crystalBonusPercent, $deuteriumBonusPercent] = $bonus;
 
-        return [
-            ':name'                  => $name,
-            ':universe'              => $universe,
-            ':userId'                => $userId,
-            ':galaxy'                => $galaxy,
-            ':system'                => $system,
-            ':planet'                => $planet,
-            ':updateTimestamp'       => $this->state->runtime->timestamp,
-            ':type'                  => 1,
-            ':imageName'             => $imageName,
-            ':diameter'              => $diameter,
-            ':maxFields'             => $maxFields,
-            ':minTemperature'        => $minTemperature,
-            ':maxTemperature'        => $maxTemperature,
-            ':metal_start'           => $config->metal_start,
-            ':metalBonusPercent'     => $metalBonusPercent,
-            ':crystal_start'         => $config->crystal_start,
-            ':crystalBonusPercent'   => $crystalBonusPercent,
-            ':deuterium_start'       => $config->deuterium_start,
-            ':deuteriumBonusPercent' => $deuteriumBonusPercent,
-            ':creation_time'         => $this->state->runtime->timestamp,
+        $params = [
+            ':name'                     => $name,
+            ':universe'                 => $universe,
+            ':userId'                   => $userId,
+            ':galaxy'                   => $galaxy,
+            ':system'                   => $system,
+            ':planet'                   => $planet,
+            ':updateTimestamp'          => $this->state->runtime->timestamp,
+            ':type'                     => 1,
+            ':imageName'                => $imageName,
+            ':diameter'                 => $diameter,
+            ':maxFields'                => $maxFields,
+            ':minTemperature'           => $minTemperature,
+            ':maxTemperature'           => $maxTemperature,
+            ':metal_start'              => $config->metal_start,
+            ':metalBonusPercent'        => $metalBonusPercent,
+            ':crystal_start'            => $config->crystal_start,
+            ':crystalBonusPercent'      => $crystalBonusPercent,
+            ':deuterium_start'          => $config->deuterium_start,
+            ':deuteriumBonusPercent'    => $deuteriumBonusPercent,
+            ':silica_start'             => 0,
+            ':silicaBonusPercent'       => 0,
+            ':creation_time'            => $this->state->runtime->timestamp,
         ];
+
+        if (UniverseRuleset::for($universe)->hasNewEconomy()) {
+            $params = NewEconomyOpening::applyToInsertParams($params, $isHome);
+            // Design 9.3: persist is_home when the column exists (pending migration).
+            $params[':isHome'] = $isHome ? 1 : 0;
+        }
+
+        return $params;
     }
 
     /** Throws unless the position lies inside the universe and is still empty. */
@@ -372,7 +362,18 @@ class PlanetManager
             `crystal_bonus_percent`     = :crystalBonusPercent,
             `deuterium`                 = :deuterium_start,
             `deuterium_bonus_percent`   = :deuteriumBonusPercent,
-            `creation_time`             = :creation_time;';
+            `creation_time`             = :creation_time';
+        if (UniverseRuleset::for((int) $params[':universe'])->hasNewEconomy()) {
+            $sql .= ',
+            `silica`                    = :silica_start,
+            `silica_bonus_percent`      = :silicaBonusPercent,
+            `store_share_metal`         = :storeShareMetal,
+            `store_share_crystal`       = :storeShareCrystal,
+            `store_share_deuterium`     = :storeShareDeuterium,
+            `store_share_silica`        = :storeShareSilica,
+            `is_home`                   = :isHome';
+        }
+        $sql .= ';';
 
         $this->db->insert($sql, $params);
 
@@ -423,14 +424,14 @@ class PlanetManager
      * @return int id of the moon
      */
     public function createMoon(
-        int     $universe,
-        int     $galaxy,
-        int     $system,
-        int     $planet,
-        int     $userId,
-        float   $chance,
+        int $universe,
+        int $galaxy,
+        int $system,
+        int $planet,
+        int $userId,
+        float $chance,
         ?string $moonName = null,
-        ?int    $diameter = null,
+        ?int $diameter = null,
     ): int {
         $db = $this->db;
 
@@ -485,25 +486,25 @@ class PlanetManager
         [$minTemperature, $maxTemperature] = $temperature;
 
         return [
-            ':name'            => $moonName,
-            ':owner'           => $userId,
-            ':universe'        => $universe,
-            ':galaxy'          => $galaxy,
-            ':system'          => $system,
-            ':planet'          => $planet,
-            ':updateTimestamp' => $this->state->runtime->timestamp,
-            ':type'            => 3,
-            ':image'           => 'mond0' . rand(1, 9),
-            ':diameter'        => $diameter,
-            ':fields'          => 1,
-            ':minTemperature'  => $minTemperature,
-            ':maxTemperature'  => $maxTemperature,
-            ':metal'           => 0,
-            ':metPerHour'      => 0,
-            ':crystal'         => 0,
-            ':cryPerHour'      => 0,
-            ':deuterium'       => 0,
-            ':deuPerHour'      => 0,
+            ':name'             => $moonName,
+            ':owner'            => $userId,
+            ':universe'         => $universe,
+            ':galaxy'           => $galaxy,
+            ':system'           => $system,
+            ':planet'           => $planet,
+            ':updateTimestamp'  => $this->state->runtime->timestamp,
+            ':type'             => 3,
+            ':image'            => 'mond0' . rand(1, 9),
+            ':diameter'         => $diameter,
+            ':fields'           => 1,
+            ':minTemperature'   => $minTemperature,
+            ':maxTemperature'   => $maxTemperature,
+            ':metal'            => 0,
+            ':metPerHour'       => 0,
+            ':crystal'          => 0,
+            ':cryPerHour'       => 0,
+            ':deuterium'        => 0,
+            ':deuPerHour'       => 0,
         ];
     }
 
@@ -556,11 +557,24 @@ class PlanetManager
         $this->achievementGuard()->run(fn() => $this->playerUtilAchievements()->checkPlayerUtilAchievementsDeletion($planetData, $planetId));
         // relics on the planet go back to the owner's storage
         $this->relicInventory()->releasePlanet($planetId);
-        $sql = 'UPDATE %%PLANETS%% SET `destruyed` = :time WHERE `id` = :planetID;';
-        $db->update($sql, [
-            ':time'     => $this->state->runtime->timestamp + 86400,
-            ':planetID' => $planetId,
-        ]);
+        $now = (int) $this->state->runtime->timestamp;
+        $universe = (int) ($planetData['universe'] ?? 0);
+        if (UniverseRuleset::for($universe)->hasClassicColonisationV2()) {
+            // Design 5.3: 48h abandon cooldown; keep the row until abandoned_until so the slot shows 弃置.
+            $until = ColonisationPolicy::abandonUntil($now);
+            $sql = 'UPDATE %%PLANETS%% SET `destruyed` = :time, `abandoned_until` = :abandonedUntil WHERE `id` = :planetID;';
+            $db->update($sql, [
+                ':time'           => $until,
+                ':abandonedUntil' => $until,
+                ':planetID'       => $planetId,
+            ]);
+        } else {
+            $sql = 'UPDATE %%PLANETS%% SET `destruyed` = :time WHERE `id` = :planetID;';
+            $db->update($sql, [
+                ':time'   => $now + 86400,
+                ':planetID' => $planetId,
+            ]);
+        }
         $sql = 'DELETE FROM %%PLANETS%% WHERE `id` = :lunaID;';
         $db->delete($sql, [
             ':lunaID' => $planetData['id_luna'],
@@ -619,7 +633,7 @@ class PlanetManager
     public function deletePlanet(int $planetId): bool
     {
         $db = $this->db;
-        $sql = 'SELECT `id_owner`, `planet_type`, `id_luna` FROM %%PLANETS%%
+        $sql = 'SELECT `id_owner`, `planet_type`, `id_luna`, `universe` FROM %%PLANETS%%
                     WHERE `id` = :planetId AND `id` NOT IN (SELECT `id_planet` FROM %%USERS%%);';
         $planetData = $db->selectSingle($sql, [
             ':planetId' => $planetId,

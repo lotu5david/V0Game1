@@ -1,5 +1,7 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
 declare(strict_types=1);
 
 namespace App\Game\BattleEngine;
@@ -28,13 +30,21 @@ final class BattleFleet
      */
     public function __construct(
         public readonly int|string $id,
-        public readonly array      $player,
-        public          array      $units,
-        public readonly array      $fleetDetail,
-        public readonly ?array     $currentTotalFleetState = null,
+        public readonly array $player,
+        public array $units,
+        public readonly array $fleetDetail,
+        public readonly ?array $currentTotalFleetState = null,
     ) {
         $this->techs = BattleTechs::fromPlayer($player);
     }
+
+    /**
+     * Temporary blueprint combat stacks for this fleet (temp ship id => mapper row).
+     * Empty on the classic path. Never persisted to vars.
+     *
+     * @var array<int, array<string, mixed>>
+     */
+    public array $statOverrides = [];
 
     /**
      * Builds a fleet from the legacy fleet array.
@@ -44,13 +54,16 @@ final class BattleFleet
      */
     public static function fromArray(int|string $id, array $fleet): self
     {
-        return new self(
+        $built = new self(
             $id,
             $fleet['player'],
             $fleet['unit'],
             $fleet['fleetDetail'] ?? [],
             $fleet['currentTotalFleetState'] ?? null,
         );
+        $built->statOverrides = is_array($fleet['statOverrides'] ?? null) ? $fleet['statOverrides'] : [];
+
+        return $built;
     }
 
     /**
@@ -96,7 +109,10 @@ final class BattleFleet
     /** Copy with its own unit list (the engines work on copies when they may have to start over). */
     public function copy(): self
     {
-        return new self($this->id, $this->player, $this->units, $this->fleetDetail, $this->currentTotalFleetState);
+        $copy = new self($this->id, $this->player, $this->units, $this->fleetDetail, $this->currentTotalFleetState);
+        $copy->statOverrides = $this->statOverrides;
+
+        return $copy;
     }
 
     /**
@@ -107,12 +123,15 @@ final class BattleFleet
     public function toArray(): array
     {
         $array = [
-            'player'      => $this->player,
+            'player' => $this->player,
             'fleetDetail' => $this->fleetDetail,
-            'unit'        => $this->units,
+            'unit' => $this->units,
         ];
         if ($this->currentTotalFleetState !== null) {
             $array['currentTotalFleetState'] = $this->currentTotalFleetState;
+        }
+        if ($this->statOverrides !== []) {
+            $array['statOverrides'] = $this->statOverrides;
         }
 
         return $array;

@@ -32,66 +32,45 @@ use App\Game\Core\Theme;
  */
 class SettingsController extends AbstractGameController
 {
-    /** Session key of the one-time notice shown after saving settings. */
-    private const FLASH_KEY = 'settings_notice';
-
     /**
-     * Settings page of the player: renders the options form (display, fleet, notification settings and the danger zone),
-     * showing a vacation banner with the exit form when vacation mode is active so safe preferences remain editable.
+     * Settings page of the player: while in vacation mode only the vacation view is rendered, otherwise the options form (display, fleet, notification
+     * settings and the buttons for vacation mode and account deletion).
      */
     #[GameRoute('game', 'game/settings', 'settings')]
     public function show(): Response
     {
         $USER = $this->state->USER;
-        $session = $this->sessions()->symfonySession();
-        $settingsNotice = $session->get(self::FLASH_KEY);
-        if ($settingsNotice !== null) {
-            $session->remove(self::FLASH_KEY);
-        }
-
-        $sql = "SELECT prioMission1 as 'type_mission_1', prioMission2 as 'type_mission_2', 
+        $LNG = $this->state->LNG;
+        if ($USER['urlaubs_modus'] == 1) {
+            return $this->render('game/page.settings.vacation.html.twig', [
+                'vacationUntil'         => $this->viewHelpers()->formatDate($LNG['php_tdformat'], $USER['urlaubs_until'], $USER['timezone']),
+                'delete'                => $USER['db_deaktjava'],
+                'canVacationDisbaled'   => $USER['urlaubs_until'] < $this->state->runtime->timestamp,
+                'vacationRemaining'     => $this->viewHelpers()->prettyTime(max(0, $USER['urlaubs_until'] - $this->state->runtime->timestamp)),
+                'vacationMinTime'       => $this->viewHelpers()->prettyTime($this->configs->get()->vmode_min_time),
+            ]);
+        } else {
+            $db = $this->db;
+            $sql = "SELECT prioMission1 as 'type_mission_1', prioMission2 as 'type_mission_2', 
             prioMission3 as 'type_mission_3',prioMission4 as 'type_mission_4', 
             prioMission5 as 'type_mission_5',prioMission6 as 'type_mission_6',
             prioMission7 as 'type_mission_7',prioMission8 as 'type_mission_8', 
             prioMission9 as 'type_mission_9', prioMission17 as 'type_mission_17'
             FROM %%USERS_SETTINGS%% WHERE user_id = :userID ;";
-        $missionprios = $this->db->selectSingle($sql, [
-            ':userID' => $USER['id'],
-        ]);
+            $missionprios = $db->selectSingle($sql, [
+                ':userID'   => $USER['id'],
+            ]);
 
-        return $this->render('game/page.settings.default.html.twig', [
-            'settingsNotice' => $settingsNotice,
-            ...$this->vacationSettings($USER),
-            ...$this->selectorOptions(),
-            ...$this->accountSettings($USER),
-            ...$this->galaxyAndSpySettings($USER),
-            ...$this->interfaceSettings($USER),
-            'missionPrios' => $missionprios,
-            ...$this->hangarSettings($USER),
-            ...$this->notificationSettings($USER),
-        ]);
-    }
-
-    /**
-     * Vacation mode banner data for the settings page when vacation mode is active.
-     *
-     * @param array<string, mixed> $USER
-     * @return array<string, mixed>
-     */
-    private function vacationSettings(array $USER): array
-    {
-        if ((int) $USER['urlaubs_modus'] !== 1) {
-            return ['inVacation' => false];
+            return $this->render('game/page.settings.default.html.twig', [
+                ...$this->selectorOptions(),
+                ...$this->accountSettings($USER),
+                ...$this->galaxyAndSpySettings($USER),
+                ...$this->interfaceSettings($USER),
+                'missionPrios' => $missionprios,
+                ...$this->hangarSettings($USER),
+                ...$this->notificationSettings($USER),
+            ]);
         }
-
-        $LNG = $this->state->LNG;
-
-        return [
-            'inVacation'          => true,
-            'vacationUntil'       => $this->viewHelpers()->formatDate($LNG['php_tdformat'], $USER['urlaubs_until'], $USER['timezone']),
-            'canVacationDisbaled' => $USER['urlaubs_until'] < $this->state->runtime->timestamp,
-            'vacationRemaining'   => $this->viewHelpers()->prettyTime(max(0, $USER['urlaubs_until'] - $this->state->runtime->timestamp)),
-        ];
     }
 
     /**
@@ -104,8 +83,8 @@ class SettingsController extends AbstractGameController
         $LNG = $this->state->LNG;
 
         return [
-            'Selectors' => [
-                'timezones'         => get_timezone_selector(),
+            'Selectors'         => [
+                'timezones' => get_timezone_selector(),
                 'decimalSeparators' => [
                     0 => "1.234.567,89",
                     1 => "1,234,567.89",
@@ -125,9 +104,9 @@ class SettingsController extends AbstractGameController
                     2 => $LNG['op_rf_display_number_percent'],
                     3 => $LNG['op_rf_display_percent_number'],
                 ],
-                'ImageSkins'    => Theme::getAvailableImageThemes(),
-                'CssSkins'      => Theme::getAvailableCssThemes(),
-                'lang'          => $LNG->getLanguageOptions(),
+                'ImageSkins' => Theme::getAvailableImageThemes(),
+                'CssSkins' => Theme::getAvailableCssThemes(),
+                'lang' => $LNG->getLanguageOptions(),
                 'numberFormats' => [
                     0 => $LNG['notif_numfmt_full'],
                     1 => $LNG['notif_numfmt_short'],
@@ -148,29 +127,29 @@ class SettingsController extends AbstractGameController
         $THEME = $this->state->THEME;
 
         return [
-            'adminProtection'     => $USER['authattack'],
-            'discord_id'          => $USER['discord_id'],
-            'discord_hook'        => $USER['discord_hook'],
-            'userAuthlevel'       => $USER['authlevel'],
-            'changeNickTime'      => ($USER['uctime'] + USERNAME_CHANGETIME) - $this->state->runtime->timestamp,
-            'username'            => $USER['username'],
-            'userLang'            => $USER['lang'],
-            'decimalSeparator'    => $USER['decimal_separator'],
-            'theme'               => $USER['dpath'],
-            'imageTheme'          => $USER['dpath'],
-            'cssTheme'            => $USER['css_dpath'] ?? $THEME->getCssThemeName(),
-            'planetSort'          => $USER['planet_sort'],
-            'planetOrder'         => $USER['planet_sort_order'],
-            'spycount'            => $USER['spio_anz'],
-            'fleetActions'        => $USER['settings_fleetactions'],
-            'timezone'            => $USER['timezone'],
-            'delete'              => $USER['db_deaktjava'],
-            'showMessageCategory' => $USER['showMessageCategory'],
-            'enablePlanetStyles'  => $USER['enable_planet_styles'],
-            'queueMessages'       => $USER['hof'],
-            'spyMessagesMode'     => $USER['spyMessagesMode'],
-            'spyReportsCollapsed' => $USER['spyReportsCollapsed'],
-            'rapidfireDisplay'    => $USER['rapidfireDisplay'],
+            'adminProtection'               => $USER['authattack'],
+            'discord_id'                    => $USER['discord_id'],
+            'discord_hook'                  => $USER['discord_hook'],
+            'userAuthlevel'                 => $USER['authlevel'],
+            'changeNickTime'                => ($USER['uctime'] + USERNAME_CHANGETIME) - $this->state->runtime->timestamp,
+            'username'                      => $USER['username'],
+            'userLang'                      => $USER['lang'],
+            'decimalSeparator'              => $USER['decimal_separator'],
+            'theme'                         => $USER['dpath'],
+            'imageTheme'                    => $USER['dpath'],
+            'cssTheme'                      => $USER['css_dpath'] ?? $THEME->getCssThemeName(),
+            'planetSort'                    => $USER['planet_sort'],
+            'planetOrder'                   => $USER['planet_sort_order'],
+            'spycount'                      => $USER['spio_anz'],
+            'fleetActions'                  => $USER['settings_fleetactions'],
+            'timezone'                      => $USER['timezone'],
+            'delete'                        => $USER['db_deaktjava'],
+            'showMessageCategory'           => $USER['showMessageCategory'],
+            'enablePlanetStyles'            => $USER['enable_planet_styles'],
+            'queueMessages'                 => $USER['hof'],
+            'spyMessagesMode'               => $USER['spyMessagesMode'],
+            'spyReportsCollapsed'           => $USER['spyReportsCollapsed'],
+            'rapidfireDisplay'              => $USER['rapidfireDisplay'],
         ];
     }
 
@@ -183,28 +162,28 @@ class SettingsController extends AbstractGameController
     private function galaxyAndSpySettings(array $USER): array
     {
         return [
-            'galaxySpy'            => $USER['settings_esp'],
-            'galaxyBuddyList'      => $USER['settings_bud'],
-            'galaxyMissle'         => $USER['settings_mis'],
-            'galaxyMessage'        => $USER['settings_wri'],
-            'galaxySpyReport'      => $USER['settings_rep'],
-            'spyReportFreshHours'  => $USER['spy_report_fresh_hours'],
-            'spyReportRecentHours' => $USER['spy_report_recent_hours'],
-            'blockPM'              => $USER['settings_blockPM'],
-            'userid'               => $USER['id'],
-            'ref_active'           => $this->configs->get()->ref_active,
-            'SELF_URL'             => $this->state->runtime->protocol . $this->state->runtime->httpHost . $this->state->runtime->httpRoot,
-            'colors'               => $USER['colors'],
-            'signalColors'         => $USER['signalColors'],
-            'defaultColors'        => $this->playerLookup()->player_colors(),
-            'defaultSignalColors'  => $this->playerLookup()->player_signal_colors(),
-            'stb_small_ress'       => $USER['stb_small_ress'],
-            'stb_med_ress'         => $USER['stb_med_ress'],
-            'stb_big_ress'         => $USER['stb_big_ress'],
-            'stb_small_time'       => $USER['stb_small_time'],
-            'stb_med_time'         => $USER['stb_med_time'],
-            'stb_big_time'         => $USER['stb_big_time'],
-            'stb_enabled'          => $USER['stb_enabled'],
+            'galaxySpy'                     => $USER['settings_esp'],
+            'galaxyBuddyList'               => $USER['settings_bud'],
+            'galaxyMissle'                  => $USER['settings_mis'],
+            'galaxyMessage'                 => $USER['settings_wri'],
+            'galaxySpyReport'               => $USER['settings_rep'],
+            'spyReportFreshHours'           => $USER['spy_report_fresh_hours'],
+            'spyReportRecentHours'          => $USER['spy_report_recent_hours'],
+            'blockPM'                       => $USER['settings_blockPM'],
+            'userid'                        => $USER['id'],
+            'ref_active'                    => $this->configs->get()->ref_active,
+            'SELF_URL'                      => $this->state->runtime->protocol . $this->state->runtime->httpHost . $this->state->runtime->httpRoot,
+            'colors'                        => $USER['colors'],
+            'signalColors'                  => $USER['signalColors'],
+            'defaultColors'                 => $this->playerLookup()->player_colors(),
+            'defaultSignalColors'           => $this->playerLookup()->player_signal_colors(),
+            'stb_small_ress'                => $USER['stb_small_ress'],
+            'stb_med_ress'                  => $USER['stb_med_ress'],
+            'stb_big_ress'                  => $USER['stb_big_ress'],
+            'stb_small_time'                => $USER['stb_small_time'],
+            'stb_med_time'                  => $USER['stb_med_time'],
+            'stb_big_time'                  => $USER['stb_big_time'],
+            'stb_enabled'                   => $USER['stb_enabled'],
         ];
     }
 
@@ -217,33 +196,12 @@ class SettingsController extends AbstractGameController
     private function interfaceSettings(array $USER): array
     {
         return [
-            'recordsOptIn'                 => $USER['records_optIn'],
-            'messagesPerPage'              => $USER['messages_per_page'],
-            'publish_achievement'          => $USER['publish_achievement'],
-            'missing_requirements_opacity' => $USER['missing_requirements_opacity'],
-            'missing_resources_opacity'    => $USER['missing_resources_opacity'],
-            'hide_useless'                 => $USER['hide_useless'],
-            ...$this->lyraSettings($USER),
-        ];
-    }
-
-    /**
-     * LYRA's settings section (only when the universe has her switched on): the category mask, the gap, the presets and the
-     * category groups with their checked state; loads her UI texts.
-     *
-     * @param array<string, mixed> $USER
-     * @return array<string, mixed>
-     */
-    private function lyraSettings(array $USER): array
-    {
-        if (!$this->lyra()->enabled()) {
-            return ['lyraOn' => false];
-        }
-        $this->state->LNG->includeData(['LYRA']);
-
-        return [
-            'lyraOn'       => true,
-            'lyraSettings' => \App\Game\Lyra\LyraCategories::settingsVar($this->lyra()->mask(), $this->lyra()->gap()),
+            'recordsOptIn'                  => $USER['records_optIn'],
+            'messagesPerPage'               => $USER['messages_per_page'],
+            'publish_achievement'           => $USER['publish_achievement'],
+            'missing_requirements_opacity'  => $USER['missing_requirements_opacity'],
+            'missing_resources_opacity'     => $USER['missing_resources_opacity'],
+            'hide_useless'                  => $USER['hide_useless'],
         ];
     }
 
@@ -259,21 +217,18 @@ class SettingsController extends AbstractGameController
 
         return [
             'notify' => [
-                'notifyAttack'        => $USER['notify_attack'],
-                'notifySpy'           => $USER['notify_spy'],
-                'notifyFleetReturn'   => $USER['notify_fleet_return'],
-                'notifyQueueBuild'    => $USER['notify_queue_build'],
+                'notifyAttack' => $USER['notify_attack'],
+                'notifySpy' => $USER['notify_spy'],
+                'notifyFleetReturn' => $USER['notify_fleet_return'],
+                'notifyQueueBuild' => $USER['notify_queue_build'],
                 'notifyQueueResearch' => $USER['notify_queue_research'],
                 'notifyQueueShipyard' => $USER['notify_queue_shipyard'],
-                'notifyFarmAwake'     => $USER['notify_farm_awake'],
-                'notifyPM'            => $USER['notify_pm'] ?? 0,
-                'notifyCircular'      => $USER['notify_circular'] ?? 0,
-                'notifyAcsInvite'     => $USER['notify_acs_invite'] ?? 0,
+                'notifyFarmAwake' => $USER['notify_farm_awake'],
             ],
-            'notifyDiscordWebhook' => $USER['notify_discord_webhook'],
-            'numberFormat'         => $USER['number_format'],
-            'vacationMinTime'      => $this->viewHelpers()->prettyTime($minTime),
-            'vacationEarliestEnd'  => $this->viewHelpers()->formatDate($this->state->LNG['php_tdformat'], $this->state->runtime->timestamp + $minTime, $USER['timezone']),
+            'notifyDiscordWebhook'          => $USER['notify_discord_webhook'],
+            'numberFormat'                  => $USER['number_format'],
+            'vacationMinTime'               => $this->viewHelpers()->prettyTime($minTime),
+            'vacationEarliestEnd'           => $this->viewHelpers()->formatDate($this->state->LNG['php_tdformat'], $this->state->runtime->timestamp + $minTime, $USER['timezone']),
         ];
     }
 
@@ -288,14 +243,14 @@ class SettingsController extends AbstractGameController
         $hangarFilters = $this->hangarFilters()->parse($USER['hangar_filters'] ?? null);
 
         return [
-            'hangarFiltersEnabled' => $USER['hangar_filters_enabled'] ?? 0,
-            'hangarGroupCivil'     => $this->hangarFilters()->hasGroup($hangarFilters, 'civil'),
-            'hangarGroupMilitary'  => $this->hangarFilters()->hasGroup($hangarFilters, 'military'),
-            'hangarGroupRecycler'  => $this->hangarFilters()->hasGroup($hangarFilters, 'recycler'),
-            'hangarGroupAll'       => $this->hangarFilters()->hasGroup($hangarFilters, 'all'),
-            'colonyWarn'           => $USER['colonyWarn'],
-            'noobInterface'        => $USER['noob_interface'],
-            'accountId'            => $this->playerLookup()->get_account_id($USER['id']),
+            'hangarFiltersEnabled'          => $USER['hangar_filters_enabled'] ?? 0,
+            'hangarGroupCivil'              => $this->hangarFilters()->hasGroup($hangarFilters, 'civil'),
+            'hangarGroupMilitary'           => $this->hangarFilters()->hasGroup($hangarFilters, 'military'),
+            'hangarGroupRecycler'           => $this->hangarFilters()->hasGroup($hangarFilters, 'recycler'),
+            'hangarGroupAll'                => $this->hangarFilters()->hasGroup($hangarFilters, 'all'),
+            'colonyWarn'                    => $USER['colonyWarn'],
+            'noobInterface'                 => $USER['noob_interface'],
+            'accountId'                     => $this->playerLookup()->get_account_id($USER['id']),
         ];
     }
 
@@ -365,13 +320,13 @@ class SettingsController extends AbstractGameController
             AND `status` = :outward AND `mission` IN (:attack, :acs, :missile, :destroy, :spy);';
 
         return (int) $this->db->selectSingle($sql, [
-            ':userID'  => $this->state->USER['id'],
-            ':outward' => FLEET_OUTWARD,
-            ':attack'  => Mission::Attack->value,
-            ':acs'     => Mission::Acs->value,
-            ':missile' => Mission::Missile->value,
-            ':destroy' => Mission::Destruction->value,
-            ':spy'     => Mission::Spy->value,
+            ':userID'   => $this->state->USER['id'],
+            ':outward'  => FLEET_OUTWARD,
+            ':attack'   => Mission::Attack->value,
+            ':acs'      => Mission::Acs->value,
+            ':missile'  => Mission::Missile->value,
+            ':destroy'  => Mission::Destruction->value,
+            ':spy'      => Mission::Spy->value,
         ], 'state') > 0;
     }
 
@@ -396,8 +351,8 @@ class SettingsController extends AbstractGameController
         if ($USER['db_deaktjava'] === 0) {
             $sql = "UPDATE %%USERS%% SET db_deaktjava = :timestamp WHERE id = :userID;";
             $db->update($sql, [
-                ':userID'    => $USER['id'],
-                ':timestamp' => $this->state->runtime->timestamp,
+                ':userID'       => $USER['id'],
+                ':timestamp'    => $this->state->runtime->timestamp,
             ]);
             $db->commit();
 
@@ -408,7 +363,7 @@ class SettingsController extends AbstractGameController
             return $this->messageResponse(new Markup($text, 'UTF-8'), $this->settingsButton($LNG['sys_forward']));
         } else {
             $sql = "UPDATE %%USERS%% SET db_deaktjava = 0 WHERE id = :userID;";
-            $db->update($sql, [':userID' => $USER['id']]);
+            $db->update($sql, [':userID'   => $USER['id']]);
             $db->commit();
 
             $text = $LNG['op_options_deletion_deactivated'];
@@ -470,7 +425,7 @@ class SettingsController extends AbstractGameController
     }
 
     /**
-     * Saves the settings form (delegates to the settings saving code), stores a flash notice and redirects back to settings.
+     * Saves the settings form (delegates to the settings saving code) and ends with a message.
      */
     #[GameRoute('game', 'game/settings', 'settings', 'send', ['POST'])]
     public function send(): Response
@@ -482,9 +437,7 @@ class SettingsController extends AbstractGameController
             return $this->messageResponse($refused->getMessage(), $this->settingsButton($LNG['sys_back']));
         }
 
-        $this->sessions()->symfonySession()->set(self::FLASH_KEY, (string) $LNG['op_options_changed']);
-
-        return $this->redirectToRoute('game_settings_show');
+        return $this->messageResponse($LNG['op_options_changed'], $this->settingsButton($LNG['sys_forward']));
     }
 
     /**

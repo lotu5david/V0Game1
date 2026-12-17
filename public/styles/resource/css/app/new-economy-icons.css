@@ -1,0 +1,44 @@
+/* Placeholder icons for 硅尘 and 星徽.
+ * These are temporary, original CSS/text marks — not official art from any
+ * external game. Replace with formal assets from 游戏美术 before branding sign-off.
+ * 不得使用外部游戏的官方美术与商标。
+ */
+.resource__icon--placeholder {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+  border-radius: 0.35rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0;
+  user-select: none;
+  text-decoration: none;
+}
+.resource__icon--silica {
+  color: #1c2a22;
+  background: linear-gradient(180deg, #d7ece0 0%, #9bbfaa 100%);
+  box-shadow: inset 0 0 0 1px #6f8f7c;
+}
+.resource__icon--soft_currency {
+  color: #3a2a08;
+  background: linear-gradient(180deg, #f3e0a6 0%, #c9a44a 100%);
+  box-shadow: inset 0 0 0 1px #8a6a1e;
+  border-radius: 999px;
+}
+.resource--silica .resource__icon--placeholder,
+.resource--soft_currency .resource__icon--placeholder {
+  cursor: default;
+}
+.resource--soft_currency a.resource__icon {
+  text-decoration: none;
+}
+@media (max-width: 720px) {
+  .resource__icon--placeholder {
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+    font-size: 0.58rem;
+  }
+}

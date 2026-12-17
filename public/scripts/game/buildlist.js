@@ -1,6 +1,6 @@
 import { qs, setVisibleInterval, clearVisibleInterval, now, getRestTimeFormat } from '../app/core.js';
 import { env } from '../app/env.js';
-import { onPage } from '../app/page.js';
+import { onPage, reload } from '../app/page.js';
 
 /**
  * Buildings page: countdown and progress bar of the building under construction. `data-time` of the #progressbar is the
@@ -14,6 +14,8 @@ let interval = 0;
 let buildname = '';
 let umode = false;
 let startValue = 0;
+let reloadTimer = 0;
+let reloading = false;
 
 /** Sets the progress bar between its start value (share already done at render time) and 100 from the remaining seconds. */
 function setProgress(rest) {
@@ -36,6 +38,10 @@ function Buildlist() {
     qs('#command')?.remove();
     document.title = `${env.ready} - ${env.gamename}`;
     setProgress(0);
+    if (!umode && !reloading) {
+      reloading = true;
+      reloadTimer = window.setTimeout(reload, 500);
+    }
     return;
   }
   document.title = `${getRestTimeFormat(rest)} - ${buildname} - ${env.gamename}`;
@@ -50,6 +56,7 @@ onPage(import.meta.url, () => {
   resttime = Number(bar?.dataset.time);
   umode = Number(timer?.dataset.umode) === 1;
   buildname = (qs('.build-queue__item.is-active .build-queue__name')?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  reloading = false;
 
   if (bar && time > 0) {
     startValue = Math.max(100 - (resttime / time) * 100, 0.01);
@@ -58,5 +65,8 @@ onPage(import.meta.url, () => {
   }
   interval = setVisibleInterval(Buildlist, 1000);
   Buildlist();
-  return () => clearVisibleInterval(interval);
+  return () => {
+    window.clearTimeout(reloadTimer);
+    clearVisibleInterval(interval);
+  };
 });

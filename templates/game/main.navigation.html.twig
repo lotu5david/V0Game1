@@ -3,80 +3,68 @@
 {% macro link(href, iconName, label, active, count, extra, countClass) %}
   <a href="{{ href }}"{% if active %} aria-current="page"{% endif %}{# raw: extra is a fixed attribute string from this template #}{{ extra|default('')|raw }}>{{ icon(iconName) }}<span>{{ label }}</span>{% if count %}<span class="count{{ countClass ? ' ' ~ countClass : '' }}">{{ count }}</span>{% endif %}</a>
 {% endmacro %}
-{% macro grouplink(members, curKey, label, iconName, alert) %}
-  {%- if members|length > 0 -%}
-    {%- set first = members|first -%}
-    <a href="{{ path(first.route, first.params) }}"{% if curKey in members|column('key') %} aria-current="page"{% endif %}>{{ icon(iconName ?: first.icon) }}<span>{{ label ?: LNG[first.label] }}</span>{% if alert %}<span class="count is-warn">!</span>{% endif %}</a>
-  {%- endif -%}
+{% macro disabled(iconName, label, hint) %}
+  <span class="nav-disabled" title="{{ hint|default('即将开放') }}" aria-disabled="true">{{ icon(iconName) }}<span>{{ label }}</span><span class="nav-disabled__hint">{{ hint|default('即将开放') }}</span></span>
 {% endmacro %}
 {% import _self as nav %}
 {% set curKey = currentPage == 'shipyard' ? (app.request.attributes.get('kind') == 'defense' ? 'defense' : 'shipyard') : currentPage %}
+{% set soon = LNG.ui_nav_coming_soon|default('即将开放') %}
 
+{# 星球 #}
 <div class="nav-group">
-  <h2 class="nav-heading">{{ LNG.ui_nav_empire|default('Empire') }}</h2>
-  {{ nav.link(path('game_overview_show'), 'layout-dashboard', LNG.lm_overview, currentPage in ['overview', 'tutorial'], tutorial and tutorial.fullfilled|default(false) ? '!' : null, '', 'is-warn') }}
-  {{ nav.grouplink(section_group('empire', noobInterface, tutorial), curKey, null, null, false) }}
+  <h2 class="nav-heading">{{ LNG.ui_nav_planet|default('星球') }}</h2>
+  {{ nav.link(path('game_overview_show'), 'layout-dashboard', LNG.lm_overview|default('概览'), currentPage in ['overview', 'tutorial']) }}
+  {% set buildGroup = app.request.query.get('group')|default('') %}
   {% if isModuleAvailable(constant('MODULE_BUILDING')) %}
-    {{ nav.link(path('game_buildings_show'), 'building-2', LNG.lm_buildings, currentPage == 'buildings') }}
+    {{ nav.link(path('game_buildings_show', {group: 'resources'}), 'chart-column', LNG.lm_resources|default('资源'), currentPage == 'buildings' and buildGroup != 'facilities') }}
+    {{ nav.link(path('game_buildings_show', {group: 'facilities'}), 'building-2', LNG.lm_buildings|default('基建'), currentPage == 'buildings' and buildGroup == 'facilities') }}
   {% endif %}
-  {{ nav.grouplink(section_group('research', noobInterface, tutorial), curKey, null, null, false) }}
-  {{ nav.grouplink(section_group('shipyard', noobInterface, tutorial), curKey, LNG.lm_shipshard, 'rocket', wreckfield and 'repairdock' in section_group('shipyard', noobInterface, tutorial)|column('key')) }}
+  {% if isModuleAvailable(constant('MODULE_SHIPYARD_FLEET')) and (not noobInterface or not tutorial or tutorial['id'] >= 4) %}
+    {{ nav.link(path('game_shipyard_show', {kind: 'shipyard'}), 'rocket', LNG.lm_shipshard|default('船坞'), curKey == 'shipyard') }}
+  {% endif %}
+  {% if isModuleAvailable(constant('MODULE_SHIPYARD_DEFENSIVE')) and (not noobInterface or not tutorial or tutorial['id'] >= 4) %}
+    {{ nav.link(path('game_shipyard_show', {kind: 'defense'}), 'shield', LNG.lm_defenses|default('防御'), curKey == 'defense') }}
+  {% endif %}
+  {# 导弹发射井：策划规定只建表不上线 — 省略 #}
 </div>
 
+{# 网络 #}
 <div class="nav-group">
-  <h2 class="nav-heading">{{ LNG.ui_nav_universe|default('Universe') }}</h2>
-  {% if isModuleAvailable(constant('MODULE_GALAXY')) and (not noobInterface or not tutorial or tutorial['id'] >= 7) %}
-    {{ nav.link(path('game_galaxy_show'), 'galaxy', LNG.lm_galaxy, currentPage == 'galaxy') }}
+  <h2 class="nav-heading">{{ LNG.ui_nav_network|default('网络') }}</h2>
+  {{ nav.link(path('game_command_goals_show'), 'list', LNG.lm_command_goals|default('指挥'), currentPage == 'commandgoals') }}
+  {% if isModuleAvailable(constant('MODULE_RESEARCH')) and (not noobInterface or not tutorial or tutorial['id'] >= 6) %}
+    {{ nav.link(path('game_research_show'), 'flask-conical', LNG.lm_research|default('研究'), currentPage == 'research') }}
   {% endif %}
+  {{ nav.disabled('activity', LNG.lm_bio_lab|default('生物实验室'), soon) }}
+  {{ nav.link(path('game_assembly_show'), 'wrench', LNG.lm_assembly|default('装配'), currentPage == 'assembly') }}
+  {{ nav.disabled('user-cog', LNG.lm_government|default('政府'), soon) }}
+  {{ nav.link(path('game_market_center_show'), 'store', LNG.lm_market_center|default('交易中心'), currentPage == 'marketcenter') }}
+  {# 旧版 market place 隐藏，避免与交易中心并列 #}
+</div>
+
+{# 通讯 #}
+<div class="nav-group">
+  <h2 class="nav-heading">{{ LNG.ui_nav_comms|default('通讯') }}</h2>
+  {{ nav.disabled('medal', LNG.lm_commander_academy|default('指挥官学院'), soon) }}
+  {# 第三方独有条目省略：策划无对应 #}
   {% if (not noobInterface or not tutorial or tutorial['id'] > 6) %}
-    {{ nav.link(path('game_fleet_table_show'), 'send', LNG.lm_fleet, currentPage starts with 'fleet' and currentPage != 'fleetdealer') }}
+    {{ nav.link(path('game_fleet_table_show'), 'send', LNG.lm_fleet|default('舰队'), currentPage == 'fleettable') }}
+    {{ nav.link(path('game_fleet_step1_show'), 'arrow-left-right', LNG.lm_fleet_dispatch|default('舰队调动'), currentPage starts with 'fleetstep') }}
   {% endif %}
+  {% if isModuleAvailable(constant('MODULE_GALAXY')) and (not noobInterface or not tutorial or tutorial['id'] >= 7) %}
+    {{ nav.link(path('game_galaxy_show'), 'galaxy', LNG.lm_galaxy|default('银河'), currentPage == 'galaxy') }}
+  {% endif %}
+  {# 行动 / 监视：策划无名称且 P2 已取消 — 省略 #}
   {% if isModuleAvailable(constant('MODULE_MESSAGES')) %}
-    {{ nav.link(path('game_messages_show'), 'mail', LNG.lm_messages, currentPage == 'messages', new_message > 0 ? new_message : null, '', 'is-accent') }}
+    {{ nav.link(path('game_messages_show', {category: 3}), 'file-text', LNG.lm_reports|default('报告'), currentPage == 'messages' and app.request.query.get('category') == '3') }}
+    {{ nav.link(path('game_messages_show'), 'mail', LNG.lm_messages|default('收件箱'), currentPage == 'messages' and app.request.query.get('category') != '3', new_message > 0 ? new_message : null, '', 'is-accent') }}
   {% endif %}
-  {% if isModuleAvailable(constant('MODULE_MESSAGES')) and (not noobInterface or not tutorial) %}
-    {{ nav.link(path('game_farms_show'), 'crosshair', LNG.lm_farms, currentPage == 'farms') }}
-  {% endif %}
-  {% if isModuleAvailable(constant('MODULE_MISSION_TRADE')) and (not noobInterface or not tutorial) %}
-    {{ nav.link(path('game_market_place_show'), 'store', LNG.lm_marketplace, currentPage in ['marketplace', 'fleetdealer'], open_trades > 0 ? open_trades : null) }}
-  {% endif %}
-  {% if isModuleAvailable(constant('MODULE_SIMULATOR')) and (not noobInterface or not tutorial or tutorial['id'] > 6) %}
-    {{ nav.link(path('game_battle_simulator_show'), 'swords', LNG.lm_battlesim, currentPage == 'battlesimulator') }}
-  {% endif %}
-</div>
-
-<div class="nav-group">
-  <h2 class="nav-heading">{{ LNG.ui_nav_community|default('Community') }}</h2>
   {% if isModuleAvailable(constant('MODULE_ALLIANCE')) %}
-    {{ nav.link(path('game_alliance_show'), 'users', LNG.lm_alliance, currentPage in ['alliance', 'alliancedepot'], new_allyrequests > 0 ? new_allyrequests : null) }}
+    {{ nav.link(path('game_alliance_show'), 'handshake', LNG.lm_alliance|default('联盟'), currentPage in ['alliance', 'alliancedepot'], new_allyrequests > 0 ? new_allyrequests : null) }}
   {% endif %}
-  {% if isModuleAvailable(constant('MODULE_BUDDYLIST')) %}
-    {{ nav.link(path('game_buddy_list_show'), 'user-plus', LNG.lm_buddylist, currentPage == 'buddylist', new_buddyrequests > 0 ? new_buddyrequests : null) }}
-  {% endif %}
-  {{ nav.grouplink(section_group('rankings', noobInterface, tutorial), curKey, LNG.ui_nav_rankings, 'trophy', false) }}
-  {% if game_config('board_enabled', '1') != '0' %}
-    {{ nav.link(path('account_board_show'), 'messages-square', LNG.lm_board, false, null, ' target="_blank" rel="noopener"') }}
-  {% endif %}
+  {{ nav.link(path('game_achievements_show'), 'award', LNG.Achievements|default('成就'), currentPage == 'achievements') }}
   {% if chatEnabled %}
-    {{ nav.link('#', 'messages-square', LNG.chat_title, false, null, ' data-chat-toggle role="button" aria-controls="chat-panel"') }}
-  {% endif %}
-  {% if voteNav %}
-    {{ nav.link(path('game_vote_show'), 'gift', LNG.lm_vote, currentPage == 'vote') }}
-  {% endif %}
-  {% if contractsNav %}
-    {{ nav.link(path('game_contracts_show'), 'scroll-text', LNG.eng_ct_nav, currentPage == 'contracts') }}
-  {% endif %}
-  {% if bountyNav %}
-    {{ nav.link(path('game_bounties_show'), 'crosshair', LNG.lm_bounties, currentPage == 'bounties') }}
-  {% endif %}
-  {% if seasonNav %}
-    {{ nav.link(path('game_season_show'), 'trophy', LNG.lm_season, currentPage == 'season') }}
-  {% endif %}
-  {% if cosmeticsNav %}
-    {{ nav.link(path('game_cosmetics_show'), 'award', LNG.lm_cosmetics, currentPage == 'cosmetics') }}
-  {% endif %}
-  {% if isModuleAvailable(constant('MODULE_SEARCH')) %}
-    {{ nav.link(path('game_search_show'), 'search', LNG.lm_search, currentPage == 'search') }}
+    {{ nav.link('#', 'messages-square', LNG.chat_title|default('聊天'), false, null, ' data-chat-toggle role="button" aria-controls="chat-panel"') }}
   {% endif %}
 </div>
 

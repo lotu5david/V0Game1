@@ -5,11 +5,7 @@
 {% block content %}
 
 <section class="panel">
-	<header class="panel__head">
-		<h2>{{ LNG.market_info_header }}</h2>
-		{% set createMission = isModuleAvailable(constant('MODULE_MARKET_TRADE')) ? 16 : 17 %}
-		<a class="button btn--primary btn-sm" href="{{ path('game_fleet_table_show', {target_mission: createMission}) }}">{{ icon('plus') }} {{ LNG.market_create_offer }}</a>
-	</header>
+	{{ ui.panel_head(LNG.market_info_header) }}
 	<div class="panel__body stack">
 		<div class="segmented market-tabs">
 		{% if isModuleAvailable(constant('MODULE_MARKET_TRADE')) and isModuleAvailable(constant('MODULE_MARKET_TRANSFER')) %}
@@ -58,58 +54,12 @@
 </table>
 </section>
 
-{% if offerCounts or referenceHistory %}
-<section class="panel market-insights">
-	{{ ui.panel_head(LNG.market_insights) }}
-	<div class="panel__body stack">
-		<div class="market-offer-counts" role="list" aria-label="{{ LNG.market_offer_counts|e('html_attr') }}">
-			{% for resId in [1, 2, 3] %}
-				<span class="tag tag--info" role="listitem">{{ LNG.tech[900 + resId] }}: {{ LNG.market_offered_short }} {{ offerCounts.offered[resId]|default(0) }} &middot; {{ LNG.market_wanted_short }} {{ offerCounts.wanted[resId]|default(0) }}</span>
-			{% endfor %}
-		</div>
-		{% if referenceHistory %}
-		<div>
-			<p class="spark-card__label">{{ LNG.market_recent_ratios }} <span class="hint">{{ LNG.market_recent_ratios_hint }}</span></p>
-			<div class="market-ratio-bars" role="img" aria-label="{{ LNG.market_recent_ratios|e('html_attr') }}">
-				{% for row in referenceHistory %}
-					<span class="market-ratio-bars__item" title="{{ row.time }}: {{ pretty_number(row.offer_amount) }} {{ row.offer_name }} &rarr; {{ pretty_number(row.cost_amount) }} {{ row.cost_name }} ({{ LNG.market_ratio }} {{ pretty_number(row.ratio, 2) }})" style="--h: {{ row.bar }}%"></span>
-				{% endfor %}
-			</div>
-		</div>
-		{% endif %}
-	</div>
-</section>
-{% endif %}
-
 {% if message %}
 <section class="panel">
 	{{ ui.panel_head(LNG.fcm_info) }}
 	<div class="panel__body">{{ message }}</div>
 </section>
 {% endif %}
-
-<div id="marketFilters" class="toolbar">
-	<label data-market-filter-offered>
-		{{ LNG.market_p_offer_type }}:
-		<select id="marketFilterOffered">
-			<option value="">{{ LNG.fm_all }}</option>
-			<option value="1">{{ LNG.tech[901] }}</option>
-			<option value="2">{{ LNG.tech[902] }}</option>
-			<option value="3">{{ LNG.tech[903] }}</option>
-		</select>
-	</label>
-	<label>
-		{{ LNG.market_p_cost_type }}:
-		<select id="marketFilterWanted">
-			<option value="">{{ LNG.fm_all }}</option>
-			<option value="1">{{ LNG.tech[901] }}</option>
-			<option value="2">{{ LNG.tech[902] }}</option>
-			<option value="3">{{ LNG.tech[903] }}</option>
-		</select>
-	</label>
-	<label><input type="checkbox" id="marketFilterAffordable"> {{ LNG.market_filter_affordable }}</label>
-	<label><input type="checkbox" id="marketFilterAllies"> {{ LNG.market_filter_allies }}</label>
-</div>
 
 <div id="resourceMarketBox" class="stack" hidden>
 <section class="panel panel--flush">{{ ui.panel_head(LNG.market_tab_resources) }}
@@ -164,7 +114,7 @@
 			{% endif %}
 			{{ FlyingFleetRow.wanted_resource }}
 		</td>
-		<td class="num ratio" data-offer-deut="{{ FlyingFleetRow.offer_deut }}" data-ask-deut="{{ FlyingFleetRow.ask_deut }}">{{ FlyingFleetRow.fleet_ratio }}{% if FlyingFleetRow.value_vs_ref is not null %}<br><span class="tag {{ FlyingFleetRow.value_vs_ref > 0 ? 'tag--pos' : (FlyingFleetRow.value_vs_ref < 0 ? 'tag--neg' : 'tag--muted') }}" title="{{ LNG.market_quality_hint|e('html_attr') }}">{{ FlyingFleetRow.value_vs_ref > 0 ? '+' : '' }}{{ pretty_number(FlyingFleetRow.value_vs_ref, 1) }} %</span>{% endif %}</td>
+		<td class="num ratio" data-offer-deut="{{ FlyingFleetRow.offer_deut }}" data-ask-deut="{{ FlyingFleetRow.ask_deut }}">{{ FlyingFleetRow.fleet_ratio }}</td>
 		<td class="num" data-time="{{ FlyingFleetRow.end }}">{{ getRestTimeFormat(FlyingFleetRow.end) }}</td>
 		<td class="num LC" hidden data-seconds="{{ FlyingFleetRow.to_lc_duration }}">{{ pretty_fly_time(FlyingFleetRow.to_lc_duration) }}</td>
 		<td class="num HC" data-seconds="{{ FlyingFleetRow.to_hc_duration }}">{{ pretty_fly_time(FlyingFleetRow.to_hc_duration) }}</td>
@@ -280,7 +230,7 @@
 			{{ FlyingFleetRow.wanted_resource }}
 		</td>
 		<td class="num" data-seconds="{{ FlyingFleetRow.from_duration }}">{{ pretty_fly_time(FlyingFleetRow.from_duration) }}</td>
-		<td class="num ratio" data-offer-deut="{{ FlyingFleetRow.offer_deut }}" data-ask-deut="{{ FlyingFleetRow.ask_deut }}">{{ FlyingFleetRow.fleet_ratio }}{% if FlyingFleetRow.value_vs_ref is not null %}<br><span class="tag {{ FlyingFleetRow.value_vs_ref > 0 ? 'tag--pos' : (FlyingFleetRow.value_vs_ref < 0 ? 'tag--neg' : 'tag--muted') }}" title="{{ LNG.market_quality_hint|e('html_attr') }}">{{ FlyingFleetRow.value_vs_ref > 0 ? '+' : '' }}{{ pretty_number(FlyingFleetRow.value_vs_ref, 1) }} %</span>{% endif %}</td>
+		<td class="num ratio" data-offer-deut="{{ FlyingFleetRow.offer_deut }}" data-ask-deut="{{ FlyingFleetRow.ask_deut }}">{{ FlyingFleetRow.fleet_ratio }}</td>
 		<td class="num" data-time="{{ FlyingFleetRow.end }}">{{ getRestTimeFormat(FlyingFleetRow.end) }}</td>
 		<td class="num LC" hidden data-seconds="{{ FlyingFleetRow.to_lc_duration }}">{{ pretty_fly_time(FlyingFleetRow.to_lc_duration) }}</td>
 		<td class="num HC" data-seconds="{{ FlyingFleetRow.to_hc_duration }}">{{ pretty_fly_time(FlyingFleetRow.to_hc_duration) }}</td>
@@ -288,8 +238,7 @@
 			{% if FlyingFleetRow.possible_to_buy == true %}
 			<form class="market_form" action="{{ path('game_market_place_buy') }}" method="post">
 				<input name="fleetID" value="{{ FlyingFleetRow.id }}" type="hidden">
-				<input value="{{ LNG.market_p_submit }}" type="button" class="market_buy_button">
-				<input type="submit" hidden>
+				<input value="{{ LNG.market_p_submit }}" type="submit">
 			</form>
 			{% else %}
 				{{ FlyingFleetRow.reason }}

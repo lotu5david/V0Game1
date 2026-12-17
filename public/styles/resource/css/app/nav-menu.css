@@ -1,0 +1,56 @@
+/* Left sidenav: denser three-group menu (星球 / 网络 / 通讯). Layout-only overlay. */
+.sidenav {
+  gap: var(--space-3);
+  padding-block: var(--space-3);
+}
+
+.sidenav .nav-heading {
+  letter-spacing: 0.08em;
+  text-transform: none;
+  padding-block-end: 0.35rem;
+}
+
+.sidenav .nav-group {
+  gap: 0;
+}
+
+.sidenav a,
+.sidenav .nav-disabled {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  block-size: 2rem;
+  padding-inline: 0.6rem;
+  border-radius: var(--r);
+  min-inline-size: 0;
+}
+
+.sidenav .nav-disabled {
+  color: color-mix(in oklab, var(--theme-muted) 78%, transparent);
+  cursor: default;
+  user-select: none;
+}
+
+.sidenav .nav-disabled .icon {
+  color: color-mix(in oklab, var(--theme-muted) 70%, transparent);
+}
+
+.sidenav .nav-disabled > span:not(.nav-disabled__hint) {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidenav .nav-disabled__hint {
+  margin-inline-start: auto;
+  color: color-mix(in oklab, var(--theme-muted) 85%, transparent);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+@media (max-width: 60rem) {
+  .sidenav .nav-group > .nav-disabled {
+    min-block-size: 2.75rem;
+  }
+}

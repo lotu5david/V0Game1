@@ -1,6 +1,6 @@
 import { qs, qsa, setVisibleInterval, clearVisibleInterval, now, getRestTimeFormat, getFormatedDate, pretty_number, pageData } from '../app/core.js';
 import { env } from '../app/env.js';
-import { onPage } from '../app/page.js';
+import { onPage, reload } from '../app/page.js';
 
 /**
  * Shipyard / defense queue display: replays the build queue from the page-load state plus the elapsed
@@ -22,6 +22,8 @@ let lastCompletedById = {};
 let ShipyardInterval = null;
 let Shipyard = [];
 let Amount = null;
+let reloadTimer = 0;
+let reloading = false;
 
 /** Seconds since the page was rendered (server time based); 0 in vacation mode, where nothing is produced. */
 function pageElapsedSeconds() {
@@ -178,6 +180,10 @@ function BuildlistShipyard() {
             clearVisibleInterval(ShipyardInterval);
             ShipyardInterval = null;
         }
+        if (!umode && !reloading) {
+            reloading = true;
+            reloadTimer = window.setTimeout(reload, 500);
+        }
         return;
     }
 
@@ -234,6 +240,7 @@ onPage(import.meta.url, function () {
     ShipyardInterval = null;
     Shipyard = [];
     Amount = null;
+    reloading = false;
     ShipyardInit();
     const timerInterval = setVisibleInterval(function () {
         qsa('.timer').forEach(function (el) {
@@ -245,6 +252,7 @@ onPage(import.meta.url, function () {
         });
     }, 1000);
     return function () {
+        window.clearTimeout(reloadTimer);
         clearVisibleInterval(timerInterval);
         if (ShipyardInterval) {
             clearVisibleInterval(ShipyardInterval);

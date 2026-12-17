@@ -45,10 +45,7 @@ class ResearchTab extends AccountEditorTab
         }
 
         if (!empty($QryUpdate)) {
-            $db->updateRows('USERS', [], [
-                'id'       => $id,
-                'universe' => $this->universe()->getEmulated(),
-            ], [], $QryUpdate);
+            $db->updateRows('USERS', [], ['id' => $id, 'universe' => $this->universe()->getEmulated()], [], $QryUpdate);
 
             $LOG = new Log($this->db, $this->configs, $this->state, 1);
             $LOG->target = $id;

@@ -44,7 +44,7 @@ class ConfigSocialController extends AbstractAdminController
         }
         $config->saveGlobalKeys();
 
-        $LOG = new Log($this->db, $this->configs, $this->state, '3');
+        $LOG = new Log($this->db, $this->configs, $this->state, 3);
         $LOG->target = 0;
         $LOG->old = ConfigFieldProcessor::maskSecrets($before, $schema);
         $LOG->new = ConfigFieldProcessor::maskSecrets($after, $schema);
@@ -69,19 +69,19 @@ class ConfigSocialController extends AbstractAdminController
             $callback = $this->canonicalUrl->siteUrl($this->state->runtime, 'login/' . $provider->id . '/callback');
             $siteUrlMissing = $siteUrlMissing || $callback === null;
             $providers[] = [
-                'id'          => $provider->id,
-                'label'       => $provider->label,
-                'icon'        => $provider->icon,
-                'scope'       => $provider->scope,
-                'consoleUrl'  => $provider->consoleUrl,
+                'id' => $provider->id,
+                'label' => $provider->label,
+                'icon' => $provider->icon,
+                'scope' => $provider->scope,
+                'consoleUrl' => $provider->consoleUrl,
                 'callbackUrl' => $callback,
-                'incomplete'  => !empty($values['social_' . $provider->id . '_enabled']) && !$this->socialSettings->isUsable($provider->id),
+                'incomplete' => !empty($values['social_' . $provider->id . '_enabled']) && !$this->socialSettings->isUsable($provider->id),
             ];
         }
 
         return $this->render('admin/ConfigSocial.html.twig', [
-            'configValues'   => $values,
-            'providers'      => $providers,
+            'configValues' => $values,
+            'providers' => $providers,
             'siteUrlMissing' => $siteUrlMissing,
         ]);
     }

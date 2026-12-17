@@ -38,11 +38,7 @@ class SeasonController extends AbstractGameController
 
         $tabs = [];
         foreach ($categories as $category) {
-            $tabs[] = [
-                'key'    => $category,
-                'label'  => $LNG['season_cat_' . $category],
-                'active' => $category === $active,
-            ];
+            $tabs[] = ['key' => $category, 'label' => $LNG['season_cat_' . $category], 'active' => $category === $active];
         }
 
         $rows = [];
@@ -51,45 +47,27 @@ class SeasonController extends AbstractGameController
             foreach ($seasons->ladder($universe, (int) $season['id'], $active, self::LADDER_SIZE) as $entry) {
                 $rows[] = $entry + ['own' => $entry['user_id'] === $userId];
             }
-            $own = $seasons->standingWithDelta($universe, (int) $season['id'], $active, $userId, $this->state->runtime->timestamp);
+            $own = $seasons->standing($universe, (int) $season['id'], $active, $userId);
         }
 
-        return $this->render('game/page.season.default.html.twig', [
-            'seasonTabs'      => $tabs,
-            'seasonActive'    => $active,
-            'seasonNumber'    => $season === null ? 0 : (int) $season['number'],
-            'seasonEndsAt'    => $season === null ? 0 : (int) $season['ends_at'],
-            'seasonRemaining' => $season === null ? 0 : max(0, (int) $season['ends_at'] - $this->state->runtime->timestamp),
-            'seasonRows'      => $rows,
-            'seasonOwn'       => $own,
-            'seasonArchive'   => $this->buildArchive($seasons, $universe),
-        ]);
-    }
-
-    /**
-     * Past seasons with translated category labels for the archive view.
-     *
-     * @return list<array{number: mixed, endsAt: mixed, tops: list<array{label: mixed, top: mixed}>}>
-     */
-    private function buildArchive(Seasons $seasons, int $universe): array
-    {
-        $LNG = $this->state->LNG;
         $archive = [];
         foreach ($seasons->archive($universe) as $past) {
             $tops = [];
             foreach ($past['tops'] as $category => $top) {
-                $tops[] = [
-                    'label' => $LNG['season_cat_' . $category],
-                    'top'   => $top,
-                ];
+                $tops[] = ['label' => $LNG['season_cat_' . $category], 'top' => $top];
             }
-            $archive[] = [
-                'number' => $past['number'],
-                'endsAt' => $past['ends_at'],
-                'tops'   => $tops,
-            ];
+            $archive[] = ['number' => $past['number'], 'endsAt' => $past['ends_at'], 'tops' => $tops];
         }
 
-        return $archive;
+        return $this->render('game/page.season.default.html.twig', [
+            'seasonTabs' => $tabs,
+            'seasonActive' => $active,
+            'seasonNumber' => $season === null ? 0 : (int) $season['number'],
+            'seasonEndsAt' => $season === null ? 0 : (int) $season['ends_at'],
+            'seasonRemaining' => $season === null ? 0 : max(0, (int) $season['ends_at'] - $this->state->runtime->timestamp),
+            'seasonRows' => $rows,
+            'seasonOwn' => $own,
+            'seasonArchive' => $archive,
+        ]);
     }
 }

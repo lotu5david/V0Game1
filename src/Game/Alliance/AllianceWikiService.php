@@ -27,9 +27,9 @@ class AllianceWikiService
     private const MIN_ACHIEVEMENT_BODY = 200;
 
     public function __construct(
-        protected Database       $db,
+        protected Database $db,
         protected ConfigRegistry $configs,
-        protected Singleton      $state,
+        protected Singleton $state,
     ) {}
 
     /**
@@ -78,7 +78,15 @@ class AllianceWikiService
 
         $now = $this->state->runtime->timestamp;
         if ($pageId > 0) {
-            return $this->updatePage($allianceId, $userId, $pageId, $title, $body, $now);
+            if ($this->page($allianceId, $pageId) === null) {
+                return 0;
+            }
+            $this->db->update(
+                'UPDATE %%ALLIANCE_PAGES%% SET title = :title, body = :body, updated_by = :user, updated_at = :now WHERE id = :id AND alliance_id = :alliance;',
+                [':title' => $title, ':body' => $body, ':user' => $userId, ':now' => $now, ':id' => $pageId, ':alliance' => $allianceId],
+            );
+
+            return $pageId;
         }
 
         $count = (int) $this->db->selectSingle('SELECT COUNT(*) AS c FROM %%ALLIANCE_PAGES%% WHERE alliance_id = :id;', [':id' => $allianceId], 'c');
@@ -88,13 +96,7 @@ class AllianceWikiService
 
         $this->db->insert(
             'INSERT INTO %%ALLIANCE_PAGES%% SET alliance_id = :alliance, title = :title, body = :body, updated_by = :user, updated_at = :now;',
-            [
-                ':alliance' => $allianceId,
-                ':title'    => $title,
-                ':body'     => $body,
-                ':user'     => $userId,
-                ':now'      => $now,
-            ],
+            [':alliance' => $allianceId, ':title' => $title, ':body' => $body, ':user' => $userId, ':now' => $now],
         );
 
         $pageId = (int) $this->db->lastInsertId();
@@ -105,27 +107,6 @@ class AllianceWikiService
                 fn() => (new MiscAchievement($this->db, $this->configs, $this->state))->checkWikiAchievements($userId),
             );
         }
-
-        return $pageId;
-    }
-
-    /** Updates an existing alliance wiki page; returns 0 when the page does not belong to the alliance. */
-    private function updatePage(int $allianceId, int $userId, int $pageId, string $title, string $body, int $now): int
-    {
-        if ($this->page($allianceId, $pageId) === null) {
-            return 0;
-        }
-        $this->db->update(
-            'UPDATE %%ALLIANCE_PAGES%% SET title = :title, body = :body, updated_by = :user, updated_at = :now WHERE id = :id AND alliance_id = :alliance;',
-            [
-                ':title'    => $title,
-                ':body'     => $body,
-                ':user'     => $userId,
-                ':now'      => $now,
-                ':id'       => $pageId,
-                ':alliance' => $allianceId,
-            ],
-        );
 
         return $pageId;
     }

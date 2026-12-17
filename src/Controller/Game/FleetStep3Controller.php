@@ -40,9 +40,7 @@ class FleetStep3Controller extends AbstractGameController
         // post/redirect/get: the outcome is kept in the session and shown by result(), so reload and browser back never resend the fleet
         $session = $this->sessions()->load();
         try {
-            $dispatch = new FleetDispatch($this->db, $this->configs, $this->state, $this->fleetCaps);
-            $variables = $dispatch->dispatch();
-            $this->lyra()->launched($dispatch->sentMission(), $dispatch->sentTarget());
+            $variables = (new FleetDispatch($this->db, $this->configs, $this->state, $this->fleetCaps))->dispatch();
         } catch (FleetDispatchRefused $refused) {
             if ($refused->fleetPageCode !== null) {
                 return $this->redirectResponse($this->fleetFunctions()->fleetPageUrl($refused->fleetPageCode));
@@ -51,10 +49,7 @@ class FleetStep3Controller extends AbstractGameController
             $session->fleetOutcome = [
                 'message' => $refused->getMessage(),
                 'buttons' => array_map(
-                    fn(array $button): array => [
-                        'label' => $button['label'],
-                        'url'   => $this->router->generate($button['url']),
-                    ],
+                    fn(array $button): array => ['label' => $button['label'], 'url' => $this->router->generate($button['url'])],
                     $refused->buttons,
                 ),
             ];

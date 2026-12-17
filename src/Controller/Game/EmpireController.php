@@ -1,5 +1,7 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
 /**
  *  2Moons
  *   by Jan-Otto Kröpke 2009-2016
@@ -16,6 +18,10 @@
  */
 
 namespace App\Controller\Game;
+
+use App\Game\Assembly\DatabaseUnitInventory;
+use App\Game\Assembly\FleetCompositionView;
+use App\Game\Core\UniverseRuleset;
 
 use App\Game\Enum\PlanetType;
 use App\Game\Enum\Mission;
@@ -48,9 +54,9 @@ class EmpireController extends AbstractGameController
 
         [$researchid, $researchlvl, $planetid] = $this->researchQueueHead();
         $researchQueue = [
-            'researchq_id'     => $researchid,
-            'researchq_lvl'    => $researchlvl,
-            'researchq_planet' => $planetid,
+            'researchq_id'      => $researchid,
+            'researchq_lvl'     => $researchlvl,
+            'researchq_planet'  => $planetid,
         ];
 
         $sumBuildings = $this->emptyBuildingSums();
@@ -72,54 +78,21 @@ class EmpireController extends AbstractGameController
 
 
         $this->addScript('empire.js');
-        $chartPoints = $this->playerCharts()->getChartPoints($this->state->USER['id'], $this->state->USER, TIME_1_WEEK * 2);
 
         return $this->render('game/page.empire.default.html.twig', $researchQueue + [
-            'colspan'              => count($PLANETS) + 2,
-            'research'             => $this->queueOverview()->research(),
-            'collectTargets'       => $this->collectTargets($PLANETS),
-            'collectDefaultTarget' => (int) $this->state->USER['id_planet'],
-            'umode'                => (int) $this->state->USER['urlaubs_modus'],
-            'chartPoints'          => $chartPoints,
-            'pointsPreview'        => $this->playerCharts()->getSeriesSparkline($chartPoints['points'], false, TIME_1_WEEK * 2),
-            'empireList'           => $planetList,
-            'hasEnergyShortage'    => $planetList['hasEnergyShortage'] ?? false,
-            'avgBuildings'         => $avgBuildings,
-            'currentPlanetCount'   => $this->planetPositions()->currentPlanetCount($this->state->USER),
-            'maxPlanetCount'       => $this->planetPositions()->maxPlanetCount($this->state->USER),
-            'enablePlanetStyles'   => $this->state->USER['enable_planet_styles'],
+            'colspan'                       => count($PLANETS) + 2,
+            'research'                      => $this->queueOverview()->research(),
+            'collectTargets'                => $this->collectTargets($PLANETS),
+            'collectDefaultTarget'          => (int) $this->state->USER['id_planet'],
+            'umode'                         => (int) $this->state->USER['urlaubs_modus'],
+            'chartPoints'                   => $this->playerCharts()->getChartPoints($this->state->USER['id'], $this->state->USER, TIME_1_WEEK * 2),
+            'empireList'                    => $planetList,
+            'hasEnergyShortage'             => $planetList['hasEnergyShortage'] ?? false,
+            'avgBuildings'                  => $avgBuildings,
+            'currentPlanetCount'            => $this->planetPositions()->currentPlanetCount($this->state->USER),
+            'maxPlanetCount'                => $this->planetPositions()->maxPlanetCount($this->state->USER),
+            'enablePlanetStyles'            => $this->state->USER['enable_planet_styles'],
             ...$this->displayFlags(),
-        ]);
-    }
-
-    /**
-     * Points-history data of the interactive Empire charts (requested only when the player opens them).
-     */
-    #[GameRoute('game', 'game/empire/chart', 'empire', 'chart')]
-    public function chartData(): Response
-    {
-        $LNG = $this->state->LNG;
-        $chartPoints = $this->playerCharts()->getChartPoints($this->state->USER['id'], $this->state->USER, TIME_1_WEEK * 2);
-
-        return $this->jsonResponse([
-            'times'     => $chartPoints['points']['time'],
-            'hoursAgo'  => $chartPoints['points']['hoursAgo'],
-            'hoursBack' => $chartPoints['points']['hoursBack'],
-            'hourUnit'  => $LNG['short_hour'],
-            'total'     => $chartPoints['points']['total'],
-            'build'     => $chartPoints['points']['build'],
-            'tech'      => $chartPoints['points']['tech'],
-            'fleet'     => $chartPoints['points']['fleet'],
-            'defence'   => $chartPoints['points']['defence'],
-            'relative'  => $chartPoints['bars']['scoreRelative'],
-            'absolute'  => $chartPoints['bars']['scoreAbsolute'],
-            'labels'    => [
-                'points'    => $LNG['st_points'],
-                'buildings' => $LNG['st_buildings'],
-                'research'  => $LNG['st_researh'],
-                'fleets'    => $LNG['st_fleets'],
-                'defenses'  => $LNG['st_defenses'],
-            ],
         ]);
     }
 
@@ -166,19 +139,11 @@ class EmpireController extends AbstractGameController
      */
     private function displayFlags(): array
     {
-        $read = static function (mixed $value, bool $default): bool {
-            if ($value === null || $value === '') {
-                return $default;
-            }
-
-            return filter_var($value, FILTER_VALIDATE_BOOLEAN);
-        };
-
         return [
-            'enableShowProdPerHour'      => $read($this->state->requestCookies['empire_showProdPerHour'] ?? null, true),
-            'enableShowStorageFilled'    => $read($this->state->requestCookies['empire_showStorageFilled'] ?? null, true),
-            'enableHiglightBuildable'    => $read($this->state->requestCookies['empire_highlightBuildable'] ?? null, false),
-            'enableHiglightNonBuildable' => $read($this->state->requestCookies['empire_highlightNonBuildable'] ?? null, false),
+            'enableShowProdPerHour'         => $this->state->requestCookies['empire_showProdPerHour'] ?? true,
+            'enableShowStorageFilled'       => $this->state->requestCookies['empire_showStorageFilled'] ?? true,
+            'enableHiglightBuildable'       => $this->state->requestCookies['empire_highlightBuildable'] ?? false,
+            'enableHiglightNonBuildable'    => $this->state->requestCookies['empire_highlightNonBuildable'] ?? false,
         ];
     }
 
@@ -465,9 +430,20 @@ class EmpireController extends AbstractGameController
         foreach ($fleets as $fleet) {
             // Special case 'MISSION_TRANSPORT': ships return only to 'start_id'
             if ($fleet['mission'] != Mission::Transport->value || $fleet['start_id'] == $Planet['id']) {
-                $fleetArray = $this->fleetFunctions()->unserialize($fleet['ships']);
-                foreach ($fleetArray as $elementID => $amount) {
-                    $planetList['currentFlying'][$elementID][$Planet['id']] += $amount;
+                $universe = (int) ($fleet['universe'] ?? $Planet['universe'] ?? 0);
+                if (UniverseRuleset::for($universe)->hasNewEconomy()) {
+                    $stacks = (new FleetCompositionView(new DatabaseUnitInventory($this->db)))->forFleet((int) $fleet['id']);
+                    foreach ($stacks as $stack) {
+                        $planetList['blueprintFlying'][$stack['name']][$Planet['id']] = ($planetList['blueprintFlying'][$stack['name']][$Planet['id']] ?? 0) + $stack['quantity'];
+                    }
+                } else {
+                    $fleetArray = $this->fleetFunctions()->unserialize($fleet['ships']);
+                    foreach ($fleetArray as $elementID => $amount) {
+                        if (FleetCompositionView::isTempId($elementID)) {
+                            continue;
+                        }
+                        $planetList['currentFlying'][$elementID][$Planet['id']] += $amount;
+                    }
                 }
             }
 
@@ -549,7 +525,7 @@ class EmpireController extends AbstractGameController
     private function collectTargets(array $planets): array
     {
         return array_map(static fn(array $p): array => [
-            'id'     => (int) $p['id'], 'name' => (string) $p['name'], 'galaxy' => (int) $p['galaxy'], 'system' => (int) $p['system'],
+            'id' => (int) $p['id'], 'name' => (string) $p['name'], 'galaxy' => (int) $p['galaxy'], 'system' => (int) $p['system'],
             'planet' => (int) $p['planet'], 'type' => (int) $p['planet_type'],
         ], $planets);
     }
@@ -567,15 +543,13 @@ class EmpireController extends AbstractGameController
             return $this->redirectToRoute('game_empire_show');
         }
         $rows = $this->collectRows($planets, $request);
-        $this->addScript('empire.js');
 
         return $this->render('game/page.empire.collect.html.twig', [
-            'request'  => $request,
-            'rows'     => $rows,
-            'totals'   => $this->collectTotals($rows),
+            'request' => $request,
+            'rows' => $rows,
             'sendable' => count(array_filter($rows, static fn(array $row): bool => $row['status'] === 'ok')),
-            'umode'    => (int) $this->state->USER['urlaubs_modus'],
-            'result'   => null,
+            'umode' => (int) $this->state->USER['urlaubs_modus'],
+            'result' => null,
         ]);
     }
 
@@ -601,10 +575,10 @@ class EmpireController extends AbstractGameController
                 continue;
             }
             $outcome = $row['status'] === 'ok'
-                ? $dispatcher->send($row['planetRow'], $target, $row['plan'], $request['mission'], $request['speed'])
+                ? $dispatcher->send($row['planetRow'], $target, $row['plan'])
                 : ['ok' => false, 'message' => '', 'arrival' => ''];
             $results[] = ['id' => $row['id'], 'name' => $row['name'], 'coords' => $row['coords'], 'status' => $outcome['ok'] ? 'sent' : ($row['status'] === 'ok' ? 'refused' : $row['status']),
-                'message'      => $outcome['message'], 'arrival' => $outcome['arrival'], 'cargo' => $row['plan']['cargo'] ?? [], 'ships' => $row['plan']['ships'] ?? []];
+                'message' => $outcome['message'], 'arrival' => $outcome['arrival'], 'cargo' => $row['plan']['cargo'] ?? [], 'ships' => $row['plan']['ships'] ?? []];
         }
         $session = $this->sessions()->load();
         $session->empireCollect = ['target' => $target['name'], 'results' => $results];
@@ -622,21 +596,15 @@ class EmpireController extends AbstractGameController
             return $this->redirectToRoute('game_empire_show');
         }
 
-        return $this->render('game/page.empire.collect.html.twig', [
-            'result'   => $outcome,
-            'request'  => null,
-            'rows'     => [],
-            'sendable' => 0,
-            'umode'    => 0,
-        ]);
+        return $this->render('game/page.empire.collect.html.twig', ['result' => $outcome, 'request' => null, 'rows' => [], 'sendable' => 0, 'umode' => 0]);
     }
 
     /**
      * Reads the collection form: the destination (one of the player's planets or moons, default the main planet), the
-     * resources to take, mission (Transport or Deploy), flight speed (10..100%) and per-resource keep reserves.
+     * resources to take and the deuterium to keep on every source.
      *
      * @param list<array<string, mixed>> $planets
-     * @return array{target: array<string, mixed>, include: array<int, bool>, keep: int, keepMap: array<int, int>, mission: int, speed: int}|null
+     * @return array{target: array<string, mixed>, include: array<int, bool>, keep: int}|null null when the destination is not the player's
      */
     private function collectRequest(array $planets): ?array
     {
@@ -650,63 +618,12 @@ class EmpireController extends AbstractGameController
         if ($target === null) {
             return null;
         }
-        $include = [
-            901 => $this->input()->bool('metal'),
-            902 => $this->input()->bool('crystal'),
-            903 => $this->input()->bool('deuterium'),
-        ];
+        $include = [901 => $this->input()->bool('metal'), 902 => $this->input()->bool('crystal'), 903 => $this->input()->bool('deuterium')];
         if (!in_array(true, $include, true)) {
             $include = [901 => true, 902 => true, 903 => true];
         }
-        $missionInput = $this->input()->int('mission', Mission::Transport->value);
-        $mission = $missionInput === Mission::Station->value ? Mission::Station->value : Mission::Transport->value;
-        $speedInput = $this->input()->int('speed', 100);
-        $speed = in_array($speedInput, [10, 20, 30, 40, 50, 60, 70, 80, 90, 100], true) ? $speedInput : 100;
-        $keepDeutFallback = max(0, (int) $this->input()->bigNumber('keep'));
-        $keepDeut = isset($this->state->requestInput['keep_deuterium']) && $this->state->requestInput['keep_deuterium'] !== ''
-            ? max(0, (int) $this->input()->bigNumber('keep_deuterium'))
-            : $keepDeutFallback;
-        $keepMap = [
-            901 => max(0, (int) $this->input()->bigNumber('keep_metal')),
-            902 => max(0, (int) $this->input()->bigNumber('keep_crystal')),
-            903 => $keepDeut,
-        ];
 
-        return [
-            'target'  => $target,
-            'include' => $include,
-            'keep'    => $keepDeut,
-            'keepMap' => $keepMap,
-            'mission' => $mission,
-            'speed'   => $speed,
-        ];
-    }
-
-    /**
-     * Sums planned metal, crystal, deuterium and fuel across all sendable collection rows.
-     *
-     * @param list<array<string, mixed>> $rows
-     * @return array{901: int, 902: int, 903: int, fuel: int}
-     */
-    private function collectTotals(array $rows): array
-    {
-        $totals = [
-            901    => 0,
-            902    => 0,
-            903    => 0,
-            'fuel' => 0,
-        ];
-        foreach ($rows as $row) {
-            if ($row['status'] !== 'ok' || !is_array($row['plan'])) {
-                continue;
-            }
-            $totals[901] += (int) ($row['plan']['cargo'][901] ?? 0);
-            $totals[902] += (int) ($row['plan']['cargo'][902] ?? 0);
-            $totals[903] += (int) ($row['plan']['cargo'][903] ?? 0);
-            $totals['fuel'] += (int) ceil((float) ($row['plan']['fuel'] ?? 0));
-        }
-
-        return $totals;
+        return ['target' => $target, 'include' => $include, 'keep' => max(0, (int) $this->input()->bigNumber('keep'))];
     }
 
     /**
@@ -723,10 +640,7 @@ class EmpireController extends AbstractGameController
         $userModel = $this->models()->user($this->state->USER);
         $slots = $this->fleetFunctions()->maxFleetSlotsFor($userModel) - $this->fleetFunctions()->getCurrentFleets((int) $this->state->USER['id']);
         $e = $this->elements();
-        $capacity = [
-            ResourceCollector::LARGE_CARGO => $e->capacity(ResourceCollector::LARGE_CARGO),
-            ResourceCollector::SMALL_CARGO => $e->capacity(ResourceCollector::SMALL_CARGO),
-        ];
+        $capacity = [ResourceCollector::LARGE_CARGO => $e->capacity(ResourceCollector::LARGE_CARGO), ResourceCollector::SMALL_CARGO => $e->capacity(ResourceCollector::SMALL_CARGO)];
         $rows = [];
         foreach ($planets as $planet) {
             if ($planet['id'] == $target['id']) {
@@ -749,179 +663,32 @@ class EmpireController extends AbstractGameController
      *
      * @param array<string, mixed> $row collection row, filled in place
      * @param array<string, mixed> $target
-     * @param array{target: array<string, mixed>, include: array<int, bool>, keep: int} $request
      * @param array<int, int|float> $capacity
      */
     private function planSource(array &$row, array $target, array $request, array $capacity, User $userModel): string
     {
         $planet = $row['planetRow'];
         $e = $this->elements();
-        $ships = [
-            ResourceCollector::LARGE_CARGO => (int) $planet[$e->column(ResourceCollector::LARGE_CARGO)],
-            ResourceCollector::SMALL_CARGO => (int) $planet[$e->column(ResourceCollector::SMALL_CARGO)],
-        ];
-        $stock = [
-            901 => $planet[$e->column(901)],
-            902 => $planet[$e->column(902)],
-            903 => $planet[$e->column(903)],
-        ];
+        $ships = [ResourceCollector::LARGE_CARGO => (int) $planet[$e->column(ResourceCollector::LARGE_CARGO)], ResourceCollector::SMALL_CARGO => (int) $planet[$e->column(ResourceCollector::SMALL_CARGO)]];
+        $stock = [901 => $planet[$e->column(901)], 902 => $planet[$e->column(902)], 903 => $planet[$e->column(903)]];
         $distance = $this->fleetFunctions()->getTargetDistance([$planet['galaxy'], $planet['system'], $planet['planet']], [$target['galaxy'], $target['system'], $target['planet']]);
         $speedFactor = $this->fleetFunctions()->getGameSpeedFactor();
-        $speed = (int) ($request['speed'] ?? 100);
-        $duration = function (array $fleet) use ($distance, $speedFactor, $speed, $userModel): int {
-            return $this->fleetFunctions()->missionDurationFor($speed, $this->fleetFunctions()->fleetMaxSpeedFor($fleet, $userModel), $distance, $speedFactor, $userModel);
+        $duration = function (array $fleet) use ($distance, $speedFactor, $userModel): int {
+            return $this->fleetFunctions()->missionDurationFor(100, $this->fleetFunctions()->fleetMaxSpeedFor($fleet, $userModel), $distance, $speedFactor, $userModel);
         };
         $fuelFor = fn(array $fleet): float => $this->fleetFunctions()->fleetConsumptionFor($fleet, $duration($fleet), $distance, $userModel, $speedFactor, startPlanetId: (int) $planet['id']);
 
         if (array_sum($ships) < 1) {
             return 'no_ships';
         }
-        $keepMap = $request['keepMap'] ?? [901 => 0, 902 => 0, 903 => (int) ($request['keep'] ?? 0)];
-        $plan = ResourceCollector::plan($stock, $ships, $capacity, $request['include'], $keepMap, $fuelFor);
+        $plan = ResourceCollector::plan($stock, $ships, $capacity, $request['include'], $request['keep'], $fuelFor);
         if ($plan === null) {
-            $available = 0;
-            foreach ([901, 902, 903] as $resId) {
-                if (!empty($request['include'][$resId])) {
-                    $available += max(0, (int) floor($stock[$resId]) - (int) ($keepMap[$resId] ?? 0));
-                }
-            }
-
-            return $available < 1 ? 'no_resources' : 'no_fuel';
+            return array_sum(array_intersect_key($stock, array_filter($request['include']))) < 1 ? 'no_resources' : 'no_fuel';
         }
         $row['plan'] = $plan;
         $row['duration'] = $duration($plan['ships']);
         $row['arrival'] = $this->viewHelpers()->formatDate($this->state->LNG['php_tdformat'], $this->state->runtime->timestamp + $row['duration'], $this->state->USER['timezone']);
 
         return 'ok';
-    }
-
-    /**
-     * Inline +1 building upgrade from the Empire matrix (POST, cp=planetID, building=elementID): queues the next
-     * level on the target planet under a row lock and redirects straight back to the Empire overview.
-     */
-    #[GameRoute('game', 'game/empire/build', 'empire', 'build', ['POST'])]
-    public function build(): Response
-    {
-        $element = $this->input()->int('building');
-        if ($element <= 0 || (int) $this->state->USER['urlaubs_modus'] !== 0) {
-            return $this->redirectToRoute('game_empire_show');
-        }
-
-        $db = $this->db;
-        $db->startTransaction();
-        $locked = $db->selectSingle(
-            'SELECT b_tech_planet FROM %%USERS%% WHERE id = :userId FOR UPDATE;',
-            [':userId' => $this->state->USER['id']],
-        );
-        if (!empty($locked)) {
-            $this->state->USER['b_tech_planet'] = $locked['b_tech_planet'];
-        }
-        $this->state->PLANET = $db->selectSingle(
-            'SELECT * FROM %%PLANETS%% WHERE id = :planetId FOR UPDATE;',
-            [':planetId' => $this->state->PLANET['id']],
-        );
-
-        if ($this->queueQuickBuild($element)) {
-            $this->ecoObj->saveBuilingQueue($this->state->PLANET);
-        }
-        $db->commit();
-
-        return $this->redirectToRoute('game_empire_show');
-    }
-
-    /**
-     * Checks static eligibility and busy locks for an inline +1 building upgrade on the current locked planet.
-     */
-    private function canQuickBuild(int $element): bool
-    {
-        $user = $this->state->USER;
-        $planet = $this->state->PLANET;
-        if (
-            !in_array($element, $this->elements()->allowedOn($planet['planet_type']))
-            || !$this->buildFunctions()->isEnabled($element)
-            || !$this->buildFunctions()->isTechnologieAccessible($user, $planet, $element)
-        ) {
-            return false;
-        }
-        if (
-            (($element === RESEARCH_LABORATORY || $element === university) && (int) $user['b_tech_planet'] !== 0)
-            || (($element === NANITE_FACTORY || $element === SHIPYARD) && !empty($planet['b_hangar_id']))
-        ) {
-            return false;
-        }
-        if ($element === REPAIR_DOCK) {
-            $wf = $this->db->selectSingle(
-                'SELECT repair_order FROM %%PLANET_WRECKFIELD%% WHERE planetID = :planetID;',
-                [':planetID' => $planet['id']],
-            );
-            if (!empty($wf['repair_order'])) {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    /**
-     * Starts or appends a +1 building entry on the current locked planet; returns true when the queue changed.
-     */
-    private function queueQuickBuild(int $element): bool
-    {
-        if (!$this->canQuickBuild($element)) {
-            return false;
-        }
-
-        $queue = !empty($this->state->PLANET['b_building_id']) ? StoredData::decode($this->state->PLANET['b_building_id']) : [];
-        $count = count($queue);
-        $config = $this->configs->get();
-        if (
-            ($config->max_elements_build != 0 && $count >= $config->max_elements_build)
-            || !$this->buildFunctions()->canQueueBuildingOnFields($this->state->PLANET, $queue, true)
-        ) {
-            return false;
-        }
-
-        $level = (int) $this->state->PLANET[$this->elements()->column($element)] + 1;
-        foreach ($queue as $entry) {
-            if ((int) $entry[0] === $element) {
-                $level += ($entry[4] ?? 'build') === 'build' ? 1 : -1;
-            }
-        }
-        if ($this->elements()->get($element)->maxLevel < $level) {
-            return false;
-        }
-
-        if ((int) ($this->state->PLANET['watch_id'] ?? 0) === $element) {
-            $this->state->PLANET['watch_id'] = 0;
-        }
-
-        if ($count === 0) {
-            return $this->startQuickBuild($element, $level);
-        }
-
-        $time = $this->buildFunctions()->getBuildingTime($this->state->USER, $this->state->PLANET, $element, null, false, $level);
-        $end = $queue[$count - 1][3] + $time;
-        $queue[] = [$element, $level, $time, $end, 'build'];
-        $this->state->PLANET['b_building_id'] = StoredData::encode($queue);
-
-        return true;
-    }
-
-    /**
-     * Deducts resources and starts an immediate +1 building entry on an empty queue.
-     */
-    private function startQuickBuild(int $element, int $level): bool
-    {
-        $cost = $this->buildFunctions()->getElementPrice($this->state->USER, $this->state->PLANET, $element, false, $level);
-        if (!$this->buildFunctions()->isElementBuyable($this->state->USER, $this->state->PLANET, $element, $cost)) {
-            return false;
-        }
-        $this->ecoObj->removeResources($this->state->PLANET['id'], $cost, $this->state->PLANET);
-        $time = $this->buildFunctions()->getBuildingTime($this->state->USER, $this->state->PLANET, $element, $cost, false);
-        $end = $this->state->runtime->timestamp + $time;
-        $this->state->PLANET['b_building_id'] = StoredData::encode([[$element, $level, $time, $end, 'build', $cost]]);
-        $this->state->PLANET['b_building'] = $end;
-
-        return true;
     }
 }

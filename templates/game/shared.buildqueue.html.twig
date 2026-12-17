@@ -29,33 +29,18 @@
             </span>
           </div>
           {% if umode == 0 %}
-            <div class="build-queue__action control-group">
-              {% if not loop.first and queueLength >= 3 %}
-                {% if loop.index > 2 %}
-                  <form action="{{ path('game_' ~ queuePage ~ '_command') }}" method="post" class="build_form">
-                    <input type="hidden" name="cmd" value="move_up">
-                    <input type="hidden" name="listid" value="{{ loop.index }}">
-                    <button type="submit" class="btn--small" title="↑" aria-label="{{ LNG.ui_move_up|e('html_attr') }}">↑</button>
-                  </form>
-                {% endif %}
-                {% if not loop.last %}
-                  <form action="{{ path('game_' ~ queuePage ~ '_command') }}" method="post" class="build_form">
-                    <input type="hidden" name="cmd" value="move_down">
-                    <input type="hidden" name="listid" value="{{ loop.index }}">
-                    <button type="submit" class="btn--small" title="↓" aria-label="{{ LNG.ui_move_down|e('html_attr') }}">↓</button>
-                  </form>
-                {% endif %}
+            <form action="{{ path('game_' ~ queuePage ~ '_command') }}" method="post" class="build_form build-queue__action">
+              {% if queuePage == 'buildings' and buildingGroup|default('') %}
+                <input type="hidden" name="group" value="{{ buildingGroup }}">
               {% endif %}
-              <form action="{{ path('game_' ~ queuePage ~ '_command') }}" method="post" class="build_form">
-                {% if loop.first %}
-                  <input type="hidden" name="cmd" value="cancel">
-                {% else %}
-                  <input type="hidden" name="cmd" value="remove">
-                  <input type="hidden" name="listid" value="{{ loop.index }}">
-                {% endif %}
-                <button type="submit" class="btn--danger btn--small" title="{{ LNG.bd_cancel }}" aria-label="{{ LNG.bd_cancel }}">{{ icon('x') }}</button>
-              </form>
-            </div>
+              {% if loop.first %}
+                <input type="hidden" name="cmd" value="cancel">
+              {% else %}
+                <input type="hidden" name="cmd" value="remove">
+                <input type="hidden" name="listid" value="{{ loop.index }}">
+              {% endif %}
+              <button type="submit" class="btn--danger btn--small" title="{{ LNG.bd_cancel }}" aria-label="{{ LNG.bd_cancel }}">{{ icon('x') }}</button>
+            </form>
           {% endif %}
           {% if loop.first %}
             <progress id="progressbar" class="build-queue__progress" data-time="{{ List.resttime }}" max="100" value="0"></progress>
@@ -69,7 +54,7 @@
     {% if queueLength > 0 and umode == 0 %}
       {% set totalTime = 0 %}
       {% for List in Queue %}{% set totalTime = totalTime + (loop.first ? List.resttime : List.time) %}{% endfor %}
-      <footer class="panel__foot build-queue__total">{# one flex item: the footer's gap would otherwise split the text around the countdown #}<span>{{ LNG.ui_queue_done|replace({'%at%': (Queue|last).display, '%in%': '<span class="countdown" data-time="' ~ totalTime ~ '"></span>'})|raw }}</span></footer>
+      <footer class="panel__foot build-queue__total">{{ LNG.ui_queue_done|replace({'%at%': (Queue|last).display, '%in%': '<span class="countdown" data-time="' ~ totalTime ~ '"></span>'})|raw }}</footer>
     {% endif %}
   </section>
 {% endif %}

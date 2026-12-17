@@ -1,6 +1,12 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
+
+
 namespace App\Game\Core;
+
+use App\Game\Economy\CommandGoalHooks;
 
 /**
  * Research queue of a user (b_tech, b_tech_id, b_tech_planet, b_tech_queue as StoredData JSON): finishes the
@@ -15,9 +21,9 @@ class ResearchQueueProcessor
     use \App\Game\Core\GameUtilities;
 
     public function __construct(
-        protected \App\Game\Core\Database       $db,
+        protected \App\Game\Core\Database $db,
         protected \App\Game\Core\ConfigRegistry $configs,
-        protected \App\Game\Core\Singleton      $state,
+        protected \App\Game\Core\Singleton $state,
     ) {}
 
     /**
@@ -48,7 +54,7 @@ class ResearchQueueProcessor
         if (in_array($Element, $hashTechs)) {
             $sql = 'SELECT * FROM %%PLANETS%% WHERE id_owner = :userId AND id <> :planetId FOR UPDATE;';
             $PLANETS = $this->db->select($sql, [
-                ':userId'   => $st->user['id'],
+                ':userId' => $st->user['id'],
                 ':planetId' => $st->planet['id'],
             ]);
             foreach ($PLANETS as $planetId => $cplanet) {
@@ -63,6 +69,8 @@ class ResearchQueueProcessor
 
         $st->builded[$Element] = $BuildLevel;
         $st->user[$elements->column($Element)] = $BuildLevel;
+        // Milestone eligibility (物质分离 1 级 etc.) is re-checked at claim time
+        // from live levels; no daily-goal increment on research in P0.
 
         array_shift($CurrentQueue);
 

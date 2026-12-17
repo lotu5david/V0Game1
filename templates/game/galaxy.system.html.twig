@@ -9,9 +9,9 @@
     <input type="hidden" name="type" value="1">
     <input type="hidden" name="duration" value="{{ duration }}">
 
-    <table id="missileForm" class="form-table" hidden data-launch-label="{{ LNG.gl_missil_launch|e('html_attr') }}" data-flytime-label="{{ LNG.gl_missil_flytime|e('html_attr') }}">
+    <table id="missileForm" class="form-table" hidden>
       <tr>
-        <th colspan="2">{{ LNG.gl_missil_launch }} <span id="irakCoords">[{{ galaxy }}:{{ system }}:{{ planet }}]</span> {{ LNG.gl_missil_flytime }}: <span id="irakFlyTime">{{ duration }}</span></th>
+        <th colspan="2">{{ LNG.gl_missil_launch }} [{{ galaxy }}:{{ system }}:{{ planet }}] {{ LNG.gl_missil_flytime }}: <span id="irakFlyTime">{{ duration }}</span></th>
       </tr>
       <tr>
         <td>{{ LNG.format('gl_missil_to_launch', currentmip) }} <span class="control-group"><input type="number" inputmode="numeric" name="SendMI" maxlength="7"> <a href="#" data-action="missiles-max">{{ LNG.fl_max }}</a></span></td>
@@ -57,12 +57,12 @@
           {% elseif currentPlanet.destroyed == true %}
             <tr class="is-empty" data-info="p_{{ planet.planet_position }}" data-filterable data-debris="{{ currentPlanet.flags.debris }}">
               <td class="ctr galaxy-pos galaxy-pos--{{ colonizable[planet.planet_position] == 'colorPositive' ? 'free' : 'blocked' }} {{ colonizable[planet.planet_position] }} tooltip_sticky" tabindex="-1" {{ tooltip(include('game/tooltip.galaxy.colonizable.html.twig')) }}>{{ planet.planet_position }}</td>
-              <td colspan="2" class="galaxy-free-note">{{ LNG.gl_planet_destroyed }}</td>
+              <td colspan="2" class="galaxy-free-note">{% if currentPlanet.abandoned|default(false) %}{{ LNG.gl_planet_abandoned|default('弃置') }}{% else %}{{ LNG.gl_planet_destroyed }}{% endif %}</td>
               <td colspan="4" class="galaxy-debris">
-                {% if currentPlanet.debris and (currentPlanet.debris.metal + currentPlanet.debris.crystal) > hiddenDebris %}
+                {% if currentPlanet.debris and (currentPlanet.debris.metal + currentPlanet.debris.crystal + (currentPlanet.debris.silica|default(0))) > hiddenDebris %}
                   <a class="tooltip_sticky" {{ tooltip(include('game/tooltip.galaxy.debris.html.twig', {'id': currentPlanet.planet.id, 'missions': currentPlanet.missions, 'debris': currentPlanet.debris})) }}>
                     <img src="{{ theme_asset('planeten/debris.jpg') }}" height="22" width="22" alt="">
-                    <span>{{ shortly_number(currentPlanet.debris.metal) }} / {{ shortly_number(currentPlanet.debris.crystal) }}</span>
+                    <span>{{ shortly_number(currentPlanet.debris.metal) }} / {{ shortly_number(currentPlanet.debris.crystal) }}{% if currentPlanet.debris.silica|default(0) > 0 %} / {{ shortly_number(currentPlanet.debris.silica) }}{% endif %}</span>
                   </a>
                 {% endif %}
               </td>
@@ -84,10 +84,10 @@
                 {% endif %}
               </td>
               <td class="galaxy-debris">
-                {% if currentPlanet.debris and (currentPlanet.debris.metal + currentPlanet.debris.crystal) > hiddenDebris %}
+                {% if currentPlanet.debris and (currentPlanet.debris.metal + currentPlanet.debris.crystal + (currentPlanet.debris.silica|default(0))) > hiddenDebris %}
                   <a class="tooltip_sticky" {{ tooltip(include('game/tooltip.galaxy.debris.html.twig', {'id': currentPlanet.planet.id, 'missions': currentPlanet.missions, 'debris': currentPlanet.debris})) }}>
                     <img src="{{ theme_asset('planeten/debris.jpg') }}" height="22" width="22" alt="">
-                    <span>{{ shortly_number(currentPlanet.debris.metal) }} / {{ shortly_number(currentPlanet.debris.crystal) }}</span>
+                    <span>{{ shortly_number(currentPlanet.debris.metal) }} / {{ shortly_number(currentPlanet.debris.crystal) }}{% if currentPlanet.debris.silica|default(0) > 0 %} / {{ shortly_number(currentPlanet.debris.silica) }}{% endif %}</span>
                   </a>
                   {% if rowFlags.recyclers > 0 %}<span class="galaxy-recyclers" title="{{ LNG.gl_recyclers_needed }}">&times;{{ shortly_number(rowFlags.recyclers) }}</span>{% endif %}
                 {% endif %}
@@ -111,10 +111,8 @@
                 {% endif %}
               </td>
               <td class="act galaxy-actions">
-                {% set canRecycle = currentPlanet.debris and (currentPlanet.debris.metal + currentPlanet.debris.crystal) > hiddenDebris and currentPlanet.missions[8] and recyclers > 0 %}
-                {% if currentPlanet.action or canRecycle %}
+                {% if currentPlanet.action %}
                   <span class="galaxy-actions__list">
-                  {% if currentPlanet.action %}
                   {% if currentPlanet.action.esp %}
                     <a href="#" class="galaxy-action" data-action="galaxy-mission" data-mission="6" data-planet="{{ currentPlanet.planet.id }}" aria-label="{{ LNG.gl_spy }}" data-tip="{{ LNG.gl_spy }}">{{ icon('scan-eye') }}</a>
                   {% endif %}
@@ -137,12 +135,7 @@
                     <a href="#" class="galaxy-action" aria-label="{{ LNG.gl_missile_attack }}" data-tip="{{ LNG.gl_missile_attack }}" data-action="missile-form" data-planet="{{ currentPlanet.planet.id }}" data-galaxy="{{ galaxy }}" data-system="{{ system }}" data-position="{{ planet.planet_position }}" data-duration="{{ duration }}" data-type="1">{{ icon('crosshair') }}</a>
                   {% endif %}
                   {% if currentPlanet.action.phalanx %}
-                    {% set phalanxTip = LNG.gl_phalanx ~ ' (-' ~ pretty_number(constant('PHALANX_DEUTERIUM')) ~ ' ' ~ LNG.tech[903] ~ ')' %}
-                    <a href="#" class="galaxy-action" aria-label="{{ phalanxTip }}" title="{{ phalanxTip }}" data-tip="{{ phalanxTip }}" data-action="popup" data-url="{{ path('game_phalanx_show', {galaxy: galaxy, system: system, planet: planet.planet_position, planettype: 1, _csrf: csrf_token()}) }}" data-width="640">{{ icon('radar') }}</a>
-                  {% endif %}
-                  {% endif %}
-                  {% if canRecycle %}
-                    <a href="#" class="galaxy-action galaxy-action--recycle" data-action="galaxy-mission" data-mission="8" data-planet="{{ currentPlanet.planet.id }}" aria-label="{{ LNG.type_mission_8 }}" data-tip="{{ LNG.type_mission_8 }}">{{ icon('refresh-cw') }}</a>
+                    <a href="#" class="galaxy-action" aria-label="{{ LNG.gl_phalanx }}" data-tip="{{ LNG.gl_phalanx }}" data-action="popup" data-url="{{ path('game_phalanx_show', {galaxy: galaxy, system: system, planet: planet.planet_position, planettype: 1, _csrf: csrf_token()}) }}" data-width="640">{{ icon('radar') }}</a>
                   {% endif %}
                   </span>
                 {% else %}

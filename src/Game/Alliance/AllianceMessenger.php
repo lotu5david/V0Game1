@@ -6,7 +6,6 @@ use App\Game\Enum\MessageType;
 use App\Game\Core\ConfigRegistry;
 use App\Game\Core\Database;
 use App\Game\Core\GameUtilities;
-use App\Game\Core\Language;
 use App\Game\Core\Singleton;
 
 /**
@@ -19,9 +18,9 @@ class AllianceMessenger
     use GameUtilities;
 
     public function __construct(
-        protected        Database           $db,
-        protected        ConfigRegistry     $configs,
-        protected        Singleton          $state,
+        protected Database $db,
+        protected ConfigRegistry $configs,
+        protected Singleton $state,
         private readonly AllianceRepository $repository,
     ) {}
 
@@ -157,7 +156,7 @@ class AllianceMessenger
     }
 
     /** One alliance-type system message (sender: the alliance system) to a user, in his language. */
-    private function sendSystem(int|string $userId, Language $lang, string $subject, string $text): void
+    private function sendSystem(int|string $userId, \ArrayAccess|array $lang, string $subject, string $text): void
     {
         $this->playerMessenger()->sendMessage(
             $userId,
@@ -198,7 +197,7 @@ class AllianceMessenger
             $sql = 'SELECT id, username FROM %%USERS%% WHERE ally_id = :AllianceID AND ally_rank_id = :RankID;';
             $sendUsersResult = $db->select($sql, [
                 ':AllianceID' => $alliance['id'],
-                ':RankID'     => $rankId,
+                ':RankID' => $rankId,
             ]);
         }
 
@@ -240,7 +239,7 @@ class AllianceMessenger
             if (!isset($langReceivers[$receiver['lang']])) {
                 $langReceivers[$receiver['lang']] = [
                     'receivers' => [],
-                    'lang'      => $this->playerLookup()->getLanguage($receiver['lang']),
+                    'lang' => $this->playerLookup()->getLanguage($receiver['lang']),
                 ];
             }
             $langReceivers[$receiver['lang']]['receivers'][] = $receiver['id'];

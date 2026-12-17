@@ -20,6 +20,7 @@ namespace App\Game\Missions;
 use App\Game\Enum\MessageType;
 use App\Game\AdvancedStats\AdvancedStatsEnum;
 use App\Game\Core\Database;
+use App\Game\Core\UniverseRuleset;
 
 /**
  * Mission "colonise" (7): founds a new colony on a free position with the colony ship.
@@ -49,7 +50,7 @@ class MissionCaseColonisation extends MissionFunctions implements MissionInterfa
             WHERE u.`id` = :userId;';
 
         $senderUser = $db->selectSingle($sql, [
-            ':userId' => $this->_fleet['owner'],
+            ':userId'   => $this->_fleet['owner'],
         ]);
 
         $LNG = $this->getLanguage($senderUser['lang']);
@@ -99,7 +100,20 @@ class MissionCaseColonisation extends MissionFunctions implements MissionInterfa
         );
 
         if (!$isPositionFree || !$checkPosition) {
-            $message = $LNG->format('sys_colo_notfree', GetTargetAddressLink($this->_fleet, ''));
+            $abandoned = $this->planetPositions()->isPositionAbandoned(
+                (int) $this->_fleet['universe'],
+                (int) $this->_fleet['end_galaxy'],
+                (int) $this->_fleet['end_system'],
+                (int) $this->_fleet['end_planet'],
+            );
+            if ($abandoned) {
+                $link = GetTargetAddressLink($this->_fleet, '');
+                $message = isset($LNG['sys_colo_abandoned'])
+                    ? $LNG->format('sys_colo_abandoned', $link)
+                    : ('目标坐标处于弃置冷却，暂时无法殖民：' . $link);
+            } else {
+                $message = $LNG->format('sys_colo_notfree', GetTargetAddressLink($this->_fleet, ''));
+            }
         } else {
             $allowPlanetPosition = $this->planetPositions()->allowPlanetPosition($this->_fleet['end_planet'], $senderUser);
             if (!$allowPlanetPosition) {

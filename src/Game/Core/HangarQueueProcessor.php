@@ -1,8 +1,12 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
 namespace App\Game\Core;
 
 use App\Game\Engagement\Events\EventModifiers;
+use App\Game\Assembly\NewEconomyHangar;
+use App\Game\Core\UniverseRuleset;
 
 /**
  * Shipyard queue of a planet: turns the elapsed build time into finished ships.
@@ -15,9 +19,9 @@ class HangarQueueProcessor
     use \App\Game\Core\GameUtilities;
 
     public function __construct(
-        protected \App\Game\Core\Database       $db,
+        protected \App\Game\Core\Database $db,
         protected \App\Game\Core\ConfigRegistry $configs,
-        protected \App\Game\Core\Singleton      $state,
+        protected \App\Game\Core\Singleton $state,
     ) {}
 
     /** most checkpoints one shipyard entry adds per update (more finished units are grouped into this many steps) */
@@ -35,6 +39,10 @@ class HangarQueueProcessor
      */
     public function productionCheckpoints(QueueState $st): array
     {
+        if (UniverseRuleset::for((int) $st->user['universe'])->hasNewEconomy()) {
+            // P1 blueprint units have no production satellites.
+            return [];
+        }
         if (empty($st->planet['b_hangar_id'])) {
             return [];
         }
@@ -89,6 +97,9 @@ class HangarQueueProcessor
      */
     public function process(QueueState $st, ?int $since = null)
     {
+        if (UniverseRuleset::for((int) $st->user['universe'])->hasNewEconomy()) {
+            return $this->processBlueprintQueue($st, $since);
+        }
         $BuildQueue = !empty($st->planet['b_hangar_id']) ? StoredData::decode($st->planet['b_hangar_id']) : [];
         if (!$BuildQueue) {
             $st->planet['b_hangar'] = 0;
@@ -96,7 +107,7 @@ class HangarQueueProcessor
             return false;
         }
 
-        $st->planet['b_hangar'] += $this->creditedSeconds($st, $since ?? $st->planet['last_update']);
+        $st->planet['b_hangar']   += $this->creditedSeconds($st, $since ?? $st->planet['last_update']);
         $BuildArray = [];
         $userModel = $this->models()->user($st->user);
         $planetModel = $this->models()->planet($st->planet);
@@ -142,8 +153,8 @@ class HangarQueueProcessor
                         $st->builded[$Element] = 0;
                     }
 
-                    $st->builded[$Element] += $Count;
-                    $st->planet[$elements->column($Element)] += $Count;
+                    $st->builded[$Element]            += $Count;
+                    $st->planet[$elements->column($Element)]  += $Count;
                     continue;
                 }
 
@@ -159,10 +170,10 @@ class HangarQueueProcessor
                     $st->builded[$Element] = 0;
                 }
 
-                $st->builded[$Element] += $Build;
-                $st->planet['b_hangar'] -= $Build * $BuildTime;
-                $st->planet[$elements->column($Element)] += $Build;
-                $Count -= $Build;
+                $st->builded[$Element]            += $Build;
+                $st->planet['b_hangar']           -= $Build * $BuildTime;
+                $st->planet[$elements->column($Element)]  += $Build;
+                $Count                              -= $Build;
 
                 if ($Count == 0) {
                     continue;
@@ -181,6 +192,24 @@ class HangarQueueProcessor
      * so the elapsed seconds are scaled by (average factor over the window / today's factor): idle time before or after an
      * event is not boosted. Unchanged (plain elapsed seconds) when no event ran.
      */
+    /**
+     * New-economy path: finish blueprint orders into ship_units / defense_units.
+     * Classic planet element columns are not incremented.
+     */
+    private function processBlueprintQueue(QueueState $st, ?int $since): bool
+    {
+        $processor = NewEconomyHangar::hangarProcessor($this->db, (int) $st->user['universe']);
+        if ($processor === null) {
+            return false;
+        }
+        $from = $since ?? (int) $st->planet['last_update'];
+        $elapsed = max(0, (int) $st->time - (int) $from);
+        $result = $processor->processPlanet($st->planet, $elapsed, (int) $st->time);
+        $st->planet = $result['planet'];
+
+        return $result['completed'] !== [] || ((int) ($st->planet['blueprint_hangar'] ?? 0)) > 0;
+    }
+
     private function creditedSeconds(QueueState $st, int|float $from): int|float
     {
         $elapsed = $st->time - $from;

@@ -1,5 +1,7 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
 /**
  *  2Moons
  *   by Jan-Otto Kröpke 2009-2016
@@ -58,11 +60,11 @@ class ResourceUpdate
      * @param bool $Tech false: do not process the research queue in CalcResource().
      */
     public function __construct(
-        protected \App\Game\Core\Database       $db,
+        protected \App\Game\Core\Database $db,
         protected \App\Game\Core\ConfigRegistry $configs,
-        protected \App\Game\Core\Singleton      $state,
+        protected \App\Game\Core\Singleton $state,
         $Build = true,
-        $Tech  = true,
+        $Tech = true,
     ) {
         $this->Build = $Build;
         $this->Tech = $Tech;
@@ -282,10 +284,18 @@ class ResourceUpdate
      */
     private function isUpdatable(array $USER, array $PLANET): bool
     {
-        return !($USER['urlaubs_modus'] == 1
-            || $this->config->uni_status == STATUS_CLOSED
+        if ($this->config->uni_status == STATUS_CLOSED
             || $this->config->uni_status == STATUS_REG_ONLY
-            || $PLANET['destruyed'] != 0);
+            || $PLANET['destruyed'] != 0) {
+            return false;
+        }
+        if ((int) ($USER['urlaubs_modus'] ?? 0) === 1) {
+            // Design 7.2: new-economy vacation keeps queues running; production freezes in NewEconomyProduction.
+            // Classic universes keep the old "skip everything" behaviour.
+            return UniverseRuleset::for((int) $USER['universe'])->hasPlayModeV2();
+        }
+
+        return true;
     }
 
     /**
@@ -319,11 +329,43 @@ class ResourceUpdate
                     $this->ReBuildCache();
                 }
                 if ($this->st->planet['planet_type'] != PlanetType::Moon->value) { // moons produce nothing
-                    $produced = $this->production()->produceFor($this->models()->planet($this->st->planet), $ProductionTime, $this->config);
+                    $userModel = $this->models()->user($this->st->user);
+                    $planetModel = $this->models()->planet($this->st->planet);
+                    $production = $this->production();
+                    $production->economyUser = $userModel;
+                    try {
+                        if (UniverseRuleset::for((int) $this->st->user['universe'])->hasNewEconomy()) {
+                            $produced = $production->produceForUser($userModel, $planetModel, $ProductionTime, $this->config);
+                        } else {
+                            $produced = $production->produceFor($planetModel, $ProductionTime, $this->config);
+                        }
+                    } finally {
+                        $production->economyUser = null;
+                    }
                     $elements = $this->elements();
-                    foreach ([RESOURCE_METAL, RESOURCE_CRYSTAL, RESOURCE_DEUT] as $resourceId) {
-                        $this->st->builded[$resourceId] += $produced->delta($resourceId);
-                        $this->st->planet[$elements->column($resourceId)] += $produced->delta($resourceId);
+                    $ids = [RESOURCE_METAL, RESOURCE_CRYSTAL, RESOURCE_DEUT];
+                    if (UniverseRuleset::for((int) $this->st->user['universe'])->hasNewEconomy()) {
+                        $ids[] = RESOURCE_SILICA;
+                    }
+                    foreach ($ids as $resourceId) {
+                        $this->st->builded[$resourceId] = ($this->st->builded[$resourceId] ?? 0) + $produced->delta($resourceId);
+                        $col = $elements->column($resourceId);
+                        if ($col !== '') {
+                            $this->st->planet[$col] = $produced->stock($resourceId);
+                        }
+                    }
+                    if (UniverseRuleset::for((int) $this->st->user['universe'])->hasNewEconomy()) {
+                        $this->st->planet['metal_frac'] = $produced->metalFrac;
+                        $this->st->planet['crystal_frac'] = $produced->crystalFrac;
+                        $this->st->planet['deuterium_frac'] = $produced->deuteriumFrac;
+                        $this->st->planet['silica_frac'] = $produced->silicaFrac;
+                        $this->st->planet['metal'] = $produced->metal;
+                        $this->st->planet['crystal'] = $produced->crystal;
+                        $this->st->planet['deuterium'] = $produced->deuterium;
+                        $this->st->planet['silica'] = $produced->silica;
+                        if ($produced->fusionCollapsed) {
+                            $this->ReBuildCache();
+                        }
                     }
                 }
             } finally {
@@ -386,9 +428,9 @@ class ResourceUpdate
         $result = $this->persistence()->savePlanet($USER, $PLANET, $this->st->builded, $this->st->repaired, $this->st->time);
 
         $this->st->builded = [
-            RESOURCE_METAL   => 0,
+            RESOURCE_METAL => 0,
             RESOURCE_CRYSTAL => 0,
-            RESOURCE_DEUT    => 0,
+            RESOURCE_DEUT => 0,
         ];
         $this->st->repaired = [];
 

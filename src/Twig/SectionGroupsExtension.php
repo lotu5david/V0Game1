@@ -46,13 +46,12 @@ final class SectionGroupsExtension extends AbstractExtension
         private readonly ViewHelpers $viewHelpers,
     ) {}
 
-    /** @return list<TwigFunction> section_group, section_group_of, section_groups_all */
+    /** @return list<TwigFunction> section_group, section_group_of */
     public function getFunctions(): array
     {
         return [
             new TwigFunction('section_group', $this->members(...)),
             new TwigFunction('section_group_of', $this->groupOf(...)),
-            new TwigFunction('section_groups_all', $this->allMembers(...)),
         ];
     }
 
@@ -86,34 +85,9 @@ final class SectionGroupsExtension extends AbstractExtension
             if ($step !== null && ($minStep === null || $step < $minStep)) {
                 continue;
             }
-            $visible[] = [
-                'key'    => $key,
-                'route'  => $route,
-                'params' => $params,
-                'icon'   => $icon,
-                'label'  => $label,
-            ];
+            $visible[] = ['key' => $key, 'route' => $route, 'params' => $params, 'icon' => $icon, 'label' => $label];
         }
 
         return $visible;
-    }
-
-    /**
-     * All visible members across every section group, in group and menu order.
-     *
-     * @param mixed $tutorial the template's `tutorial` value (falsy or an array with `id`)
-     *
-     * @return list<array{key: string, route: string, params: array<string, string>, icon: string, label: string}>
-     */
-    public function allMembers(mixed $noobInterface, mixed $tutorial): array
-    {
-        $all = [];
-        foreach (array_keys(self::GROUPS) as $group) {
-            foreach ($this->members($group, $noobInterface, $tutorial) as $member) {
-                $all[] = $member;
-            }
-        }
-
-        return $all;
     }
 }

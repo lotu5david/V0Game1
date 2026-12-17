@@ -1,5 +1,7 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
 /**
  *  2Moons
  *   by Jan-Otto Kröpke 2009-2016
@@ -14,6 +16,13 @@
  */
 
 namespace App\Controller\Game;
+
+use App\Game\Core\UniverseRuleset;
+use App\Game\Economy\NewEconomyUiText;
+use App\Game\Economy\CommandGoalHooks;
+use App\Game\Economy\CommandGoalService;
+use App\Game\Economy\NewEconomyLanguageOverlay;
+use App\Game\Economy\WarehousePolicy;
 
 use App\Game\Enum\PlanetType;
 use App\Controller\GameControllerInterface;
@@ -78,15 +87,11 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
         $this->printMessage($this->state->LNG->format('rl_too_many_requests', $retryAfter));
     }
 
-    /** Shows a game error message page with a link back to the overview (e.g. for an inactive module). */
     protected function printPageError(string $message): never
     {
         // e.g. an inactive module: say what happened and offer the way back
         $this->printMessage($message, [
-            [
-                'url'   => $this->router->generate('game_overview_show'),
-                'label' => $this->state->LNG['lm_overview'],
-            ],
+            ['url' => $this->router->generate('game_overview_show'), 'label' => $this->state->LNG['lm_overview']],
         ]);
     }
 
@@ -94,24 +99,20 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
     protected ?ResourceUpdate $ecoObj = null;
 
     /** true: skip the resource update of the current planet (pages that do not show resources) */
-    protected bool $disableEcoSystem = false;
+    protected $disableEcoSystem = false;
 
     /**
      * Runs before every in-game page. Full page loads (not XHR) lock the player row and then the current planet row (always in that
      * order, like research, empire and fleet code, to avoid deadlocks), recalculate the planet's resources up to now (ResourceUpdate::CalcResource,
-     * including finished queues) from the locked rows and commit. Pages that set $disableEcoSystem skip this. Safe (GET/HEAD) XHR requests
-     * only select the ajax layout; unsafe ones are settled like full page loads.
+     * including finished queues) from the locked rows and commit. Pages that set $disableEcoSystem skip this. XHR requests only select the ajax layout.
      */
     public function initialize(): void
     {
         $this->trackDevice();
-        // pages (also in XHR/fragment mode) debit and credit through it; only the recalculation below is skipped for safe XHR
+        // pages (also in XHR/fragment mode) debit and credit through it; only the recalculation below is skipped for XHR
         $this->ecoObj = new ResourceUpdate($this->db, $this->configs, $this->state);
-        $this->setWindow($this->state->runtime->ajax ? 'ajax' : 'full');
-        // the client-controlled ajax flag only picks the layout: unsafe requests (POST etc.) always settle and lock first,
-        // otherwise actions would act on stale USER/PLANET rows (retroactive production, vacation races)
-        $settle = !$this->state->runtime->ajax || $this->state->request?->isMethodSafe() !== true;
-        if ($settle) {
+        if (!$this->state->runtime->ajax) {
+            $this->setWindow('full');
             if (!$this->disableEcoSystem) {
 
                 // POST requests and every request that updates the planet keep the locked re-read (see isUntouchedView())
@@ -120,11 +121,11 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
                     $db->startTransaction();
                     // User row first, then planets: the same order as the
                     // research, Empire, vacation and fleet mission paths.
-                    $sql = "SELECT * FROM %%USERS%% WHERE id = :userId FOR UPDATE;";
-                    $u = $db->selectSingle($sql, [
-                        ':userId' => $this->state->USER['id'],
+                    $sql    = "SELECT * FROM %%USERS%% WHERE id = :userId FOR UPDATE;";
+                    $u   = $db->selectSingle($sql, [
+                        ':userId'   => $this->state->USER['id'],
                     ]);
-                    $sql = "SELECT * FROM %%PLANETS%% WHERE id = :planetId FOR UPDATE;";
+                    $sql    = "SELECT * FROM %%PLANETS%% WHERE id = :planetId FOR UPDATE;";
                     $p = $db->selectSingle($sql, [
                         ':planetId' => $this->state->PLANET['id'],
                     ]);
@@ -141,6 +142,12 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
                     $db->commit();
                 }
             }
+        } else {
+            $this->setWindow('ajax');
+        }
+        $this->applyNewEconomyLanguage();
+        if (empty($this->state->runtime->ajax) && !empty($this->state->USER['id'])) {
+            $this->tickNewEconomyCommandGoals();
         }
     }
 
@@ -211,9 +218,6 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
     /** @var array<int, int> account id per user id, looked up once per request (navigation and page data) */
     private array $accountIds = [];
 
-    /** @var list<array<string, mixed>>|null cached planet list of the current request (nav rail and overview digest) */
-    private ?array $planetListCache = null;
-
     /** Account of a player; the logged-in player's account comes from authentication, others from accounts_to_users. */
     private function accountIdOfUser(int $userId): int
     {
@@ -244,55 +248,41 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
         [$commit, $commitShort] = $this->gitCommitInfo();
         $avatar = $this->avatarUrl();
 
-        $badges = $this->navigationBadges();
+        [$allyrequests, $buddyRequests] = $this->navigationCounters();
         $vacation = $this->vacationNotice();
+
+        $wreckfield = $this->hasWreckfield();
+
         $deletion = $this->deletionNotice($config);
+
         $tutorialDetails = $this->tutorialDetails();
 
         return [
-            'PlanetSelect'      => $PlanetSelect,
-            'planetList'        => $this->planetList(),
-            'planetSlots'       => $this->planetSlots(),
-            'hostileAlert'      => $this->hostileAlert(),
-            'wreckfield'        => $badges['wreckfield'],
-            'new_message'       => $this->state->USER['messages'],
-            'loginNotice'       => $this->newMessagesNotice((int) $this->state->USER['messages']),
-            'userRank'          => (int) ($this->state->USER['total_rank'] ?? 0),
-            'userPoints'        => (float) ($this->state->USER['total_points'] ?? 0),
-            'new_allyrequests'  => $badges['allyRequests'],
-            'new_buddyrequests' => $badges['buddyRequests'],
-            'open_trades'       => $badges['openTrades'],
-            'commit'            => $commit,
-            'commitShort'       => $commitShort,
-            'vacation'          => $vacation === false ? false : new \Twig\Markup((string) $vacation, 'UTF-8'),
-            'delete'            => $deletion === false ? false : new \Twig\Markup((string) $deletion, 'UTF-8'),
+            'PlanetSelect' => $PlanetSelect,
+            'planetList' => $this->planetList(),
+            'planetSlots' => $this->planetSlots(),
+            'hostileAlert' => $this->hostileAlert(),
+            'wreckfield' => $wreckfield,
+            'new_message' => $this->state->USER['messages'],
+            'loginNotice' => $this->newMessagesNotice((int) $this->state->USER['messages']),
+            'userRank' => (int) ($this->state->USER['total_rank'] ?? 0),
+            'userPoints' => (float) ($this->state->USER['total_points'] ?? 0),
+            'new_allyrequests' => $allyrequests,
+            'new_buddyrequests' => $buddyRequests,
+            'open_trades' => $this->openTradeOffers(),
+            'commit' => $commit,
+            'commitShort' => $commitShort,
+            'vacation' => $vacation === false ? false : new \Twig\Markup((string) $vacation, 'UTF-8'),
+            'delete' => $deletion === false ? false : new \Twig\Markup((string) $deletion, 'UTF-8'),
             ...$this->planetNavigation($config, $themeSettings, $resourceTable, $avatar),
-            'communityNav'  => $this->communityNav(!empty($tutorialDetails['id'] ?? null)),
-            'tutorial'      => !$tutorialDetails || empty($tutorialDetails) ? false : $tutorialDetails,
+            'communityNav' => $this->communityNav(!empty($tutorialDetails['id'] ?? null)),
+            'tutorial' => !$tutorialDetails || empty($tutorialDetails) ? false : $tutorialDetails,
             'noobInterface' => $this->state->USER['noob_interface'],
             ...$this->chatNavigation($config),
-            'voteNav' => $badges['voteNav'],
+            'voteNav' => $this->viewHelpers()->isModuleAvailable(MODULE_VOTING) && (new \App\Community\VoteSites($this->db))->hasActive((int) $this->state->USER['universe']),
             ...$this->engagementNav($config),
-            'lyra' => $this->lyraShell(),
         ];
     }
-
-    /**
-     * LYRA's shell variable (null when she is off for the universe or the player; no work then, not even the URLs).
-     *
-     * @return array<string, mixed>|null
-     */
-    private function lyraShell(): ?array
-    {
-        if (!$this->lyra()->enabled()) {
-            return null;
-        }
-
-        return $this->lyra()->shell(fn(string $route, array $params = []): string => $this->router->generate($route, $params));
-    }
-
-    /** @var array{0: string, 1: string}|null process-level cache of .git/FETCH_HEAD */
-    private static ?array $gitCommitCache = null;
 
     /**
      * Commit hash and its short form from .git/FETCH_HEAD, empty strings without it.
@@ -301,17 +291,14 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
      */
     private function gitCommitInfo(): array
     {
-        if (self::$gitCommitCache !== null) {
-            return self::$gitCommitCache;
-        }
         $commit = '';
         $commitShort = '';
         if (file_exists('.git/FETCH_HEAD')) {
-            $commit = explode("\t", (string) file_get_contents('.git/FETCH_HEAD'))[0];
+            $commit = explode('	', file_get_contents('.git/FETCH_HEAD'))[0];
             $commitShort = substr($commit, 0, 7);
         }
 
-        return self::$gitCommitCache = [$commit, $commitShort];
+        return [$commit, $commitShort];
     }
 
     /** Profile image of the logged-in account, or the default avatar. */
@@ -328,58 +315,13 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
         return $avatar;
     }
 
-    /**
-     * All scalar navigation badges in one query: alliance requests (when in an alliance), buddy requests,
-     * planet wreckfield presence (skipped when already cached in state), open trade offers, and active vote sites.
-     *
-     * @return array{allyRequests: int, buddyRequests: int, wreckfield: bool, openTrades: int, voteNav: bool}
-     */
-    private function navigationBadges(): array
+    /** Whether the current planet has a wreckfield that is not being repaired. */
+    private function hasWreckfield(): bool
     {
-        $userId = (int) $this->state->USER['id'];
-        $allyId = (int) ($this->state->USER['ally_id'] ?? 0);
-        $planetId = (int) $this->state->PLANET['id'];
-        $universe = (int) $this->state->USER['universe'];
-        $wreckCached = array_key_exists($planetId, $this->state->wreckfields);
-        $hasTrade = $this->viewHelpers()->isModuleAvailable(MODULE_MISSION_TRADE);
-        $hasVote = $this->viewHelpers()->isModuleAvailable(MODULE_VOTING);
+        $sql = "SELECT * FROM %%PLANET_WRECKFIELD%% WHERE `planetID` = :planetID;";
+        $wreckfieldData = $this->db->selectSingle($sql, [':planetID' => $this->state->PLANET['id']]);
 
-        $selects = ['(SELECT COUNT(b.`id`) FROM %%BUDDY%% b JOIN %%BUDDY_REQUEST%% br ON br.`id` = b.`id` WHERE b.`owner` = :userID) AS buddies'];
-        $params = [':userID' => $userId];
-
-        if ($allyId > 0) {
-            $selects[] = '(SELECT COUNT(r.applyID) FROM %%ALLIANCE_REQUEST%% r JOIN %%USERS%% u ON u.ally_id = r.allianceID JOIN %%ALLIANCE%% a ON a.id = u.ally_id LEFT JOIN %%ALLIANCE_RANK%% ra ON ra.allianceID = u.ally_id AND ra.rankID = u.ally_rank_id WHERE r.allianceID = :allianceID AND u.id = :userID AND (u.id = a.ally_owner OR ra.MANAGEAPPLY = 1)) AS applies';
-            $selects[] = '(SELECT COUNT(d.id) FROM %%DIPLO%% d JOIN %%USERS%% u ON u.ally_id = d.owner_2 JOIN %%ALLIANCE%% a ON a.id = u.ally_id LEFT JOIN %%ALLIANCE_RANK%% ra ON ra.allianceID = u.ally_id AND ra.rankID = u.ally_rank_id WHERE d.owner_2 = :allianceID AND accept = 0 AND u.id = :userID AND (u.id = a.ally_owner OR ra.DIPLOMATIC = 1)) AS diplos';
-            $params[':allianceID'] = $allyId;
-        }
-        if (!$wreckCached) {
-            $selects[] = "EXISTS(SELECT 1 FROM %%PLANET_WRECKFIELD%% WHERE `planetID` = :planetID AND (`repair_order` IS NULL OR `repair_order` = '') AND `ships` IS NOT NULL AND `ships` != '') AS wreckfield";
-            $params[':planetID'] = $planetId;
-        }
-        if ($hasTrade) {
-            $selects[] = ' (SELECT COUNT(*) FROM %%TRADES%% t JOIN %%FLEETS%% f ON f.`id` = t.`seller_fleet_id` WHERE t.`buyer_fleet_id` IS NULL AND f.`mission` = :trade AND f.`universe` = :universe AND f.`status` = :fleetState AND f.`stay_time` > :now AND f.`owner` != :userID) AS offers';
-            $params[':trade'] = \App\Game\Enum\Mission::Trade->value;
-            $params[':universe'] = $universe;
-            $params[':fleetState'] = FLEET_HOLD;
-            $params[':now'] = $this->state->runtime->timestamp;
-        }
-        if ($hasVote) {
-            $selects[] = 'EXISTS(SELECT 1 FROM %%VOTE_SITES%% WHERE `universe` = :voteUni AND `active` = 1) AS has_vote';
-            $params[':voteUni'] = $universe;
-        }
-
-        $row = $this->db->selectSingle('SELECT ' . implode(', ', $selects) . ';', $params);
-        $wreck = $wreckCached
-            ? (!empty($this->state->wreckfields[$planetId]) && empty($this->state->wreckfields[$planetId]['repair_order']) && !empty($this->state->wreckfields[$planetId]['ships']))
-            : !empty($row['wreckfield']);
-
-        return [
-            'allyRequests'  => $allyId > 0 ? (int) ($row['applies'] ?? 0) + (int) ($row['diplos'] ?? 0) : 0,
-            'buddyRequests' => (int) ($row['buddies'] ?? 0),
-            'wreckfield'    => $wreck,
-            'openTrades'    => $hasTrade ? (int) ($row['offers'] ?? 0) : 0,
-            'voteNav'       => $hasVote && !empty($row['has_vote']),
-        ];
+        return $wreckfieldData && empty($wreckfieldData['repair_order']) && !empty($wreckfieldData['ships']);
     }
 
     /**
@@ -410,19 +352,22 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
         $PLANET = $this->state->PLANET;
 
         return [
-            'current_pid'            => $PLANET['id'],
-            'image'                  => $PLANET['image'],
-            'planet_style'           => $PLANET['planet_style'],
-            'username'               => $this->state->USER['username'],
-            'avatar'                 => $avatar,
-            'resourceTable'          => $resourceTable,
-            'shortlyNumber'          => $themeSettings['TOPNAV_SHORTLY_NUMBER'] || $this->viewHelpers()->abbreviatedNumbers(),
-            'uni_status'             => $config->uni_status,
-            'hasBoard'               => true,
-            'hasAdminAccess'         => !empty($this->sessions()->load()->adminAccess),
-            'hasRebuildProtection'   => $config->rebuild_protection == 1 && $this->state->USER['rebuild_protection'] > 0,
+            'current_pid' => $PLANET['id'],
+            'image' => $PLANET['image'],
+            'planet_style' => $PLANET['planet_style'],
+            'username' => $this->state->USER['username'],
+            'avatar' => $avatar,
+            'resourceTable' => $resourceTable,
+            'warehouseRelief' => UniverseRuleset::for((int) ($this->state->USER['universe'] ?? 0))->hasNewEconomy() ? $this->warehouseReliefContext($config) : null,
+            'reliefLabel' => \App\Game\Economy\NewEconomyUiText::RELIEF_REMAINING,
+            'newEconomyNames' => UniverseRuleset::for((int) ($this->state->USER['universe'] ?? 0))->hasNewEconomy() ? \App\Game\Economy\NewEconomyUiText::resourceNames() : null,
+            'shortlyNumber' => $themeSettings['TOPNAV_SHORTLY_NUMBER'] || $this->viewHelpers()->abbreviatedNumbers(),
+            'uni_status' => $config->uni_status,
+            'hasBoard' => true,
+            'hasAdminAccess' => !empty($this->sessions()->load()->adminAccess),
+            'hasRebuildProtection' => $config->rebuild_protection == 1 && $this->state->USER['rebuild_protection'] > 0,
             'rebuildProtectionUntil' => $this->state->USER['rebuild_protection'] + TIME_24_HOURS * 2 - $this->state->runtime->timestamp,
-            'hasGate'                => $PLANET[$this->elements()->column(43)] > 0,
+            'hasGate' => $PLANET[$this->elements()->column(43)] > 0,
         ];
     }
 
@@ -435,8 +380,8 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
     {
         return [
             'contractsNav' => (bool) ($config->contracts_enabled ?? false),
-            'seasonNav'    => (bool) ($config->seasons_enabled ?? false),
-            'bountyNav'    => (bool) ($config->bounties_enabled ?? false),
+            'seasonNav' => (bool) ($config->seasons_enabled ?? false),
+            'bountyNav' => (bool) ($config->bounties_enabled ?? false),
             'cosmeticsNav' => (bool) ($config->cosmetics_enabled ?? false),
         ];
     }
@@ -454,10 +399,10 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
         $alliance = (int) ($this->state->USER['ally_id'] ?? 0) > 0;
 
         return [
-            'chatGlobal'    => $global,
-            'chatEnabled'   => $this->viewHelpers()->isModuleAvailable(MODULE_CHAT) && ($global || $alliance),
-            'chatAlliance'  => $alliance,
-            'chatUserId'    => (int) $this->state->USER['id'],
+            'chatGlobal' => $global,
+            'chatEnabled' => $this->viewHelpers()->isModuleAvailable(MODULE_CHAT) && ($global || $alliance),
+            'chatAlliance' => $alliance,
+            'chatUserId' => (int) $this->state->USER['id'],
             'chatMaxLength' => \App\Community\Chat::MAX_LENGTH,
         ];
     }
@@ -495,36 +440,27 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
      * @return list<array<string, mixed>> per planet: id, name, galaxy, system, planet, image, style, current, fields, fieldsMax,
      *                                     build (null | {id, level, mode}), moon (null | same shape without moon)
      */
-    protected function planetList(): array
+    private function planetList(): array
     {
-        if ($this->planetListCache !== null) {
-            return $this->planetListCache;
-        }
         $rows = $this->state->USER['PLANETS'] ?? [];
         if (!$rows) {
-            return $this->planetListCache = [];
+            return [];
         }
-        $first = reset($rows);
-        if (is_array($first) && array_key_exists('field_max', $first) && array_key_exists('terraformer', $first)) {
-            $extra = $rows;
-        } else {
-            $elements = $this->elements();
-            $terraformer = $elements->column(TERRAFORMER);
-            $moonBase = $elements->column(MOONBASE);
-            $shipyard = $elements->column(SHIPYARD);
-            $extra = [];
-            $sql = "SELECT id, id_luna, field_current, field_max, `" . $terraformer . "` AS terraformer, `" . $moonBase . "` AS moonbase,
-                `" . $shipyard . "` AS shipyard, b_hangar_id, last_update, metal, crystal, deuterium, metal_max, crystal_max, deuterium_max,
-                metal_perhour, crystal_perhour, deuterium_perhour, energy, energy_used
-                FROM %%PLANETS%% WHERE id_owner = :userId AND destruyed = 0;";
-            foreach ($this->db->select($sql, [':userId' => $this->state->USER['id']]) as $row) {
-                $extra[$row['id']] = $row;
-            }
+        $elements = $this->elements();
+        $terraformer = $elements->column(TERRAFORMER);
+        $moonBase = $elements->column(MOONBASE);
+        $shipyard = $elements->column(SHIPYARD);
+        $extra = [];
+        // one query for all planets: fields plus the status markers (idle queues, full storage)
+        $sql = "SELECT id, id_luna, field_current, field_max, `" . $terraformer . "` AS terraformer, `" . $moonBase . "` AS moonbase,
+            `" . $shipyard . "` AS shipyard, b_hangar_id, last_update, metal, crystal, deuterium, metal_max, crystal_max, deuterium_max,
+            metal_perhour, crystal_perhour, deuterium_perhour
+            FROM %%PLANETS%% WHERE id_owner = :userId AND destruyed = 0;";
+        foreach ($this->db->select($sql, [':userId' => $this->state->USER['id']]) as $row) {
+            $extra[$row['id']] = $row;
         }
 
-        $this->overlayCurrentPlanet($rows, $extra);
-
-        $entries = $this->planetEntries($rows, $extra, $this->wreckfieldPlanetIds());
+        $entries = $this->planetEntries($rows, $extra);
 
         $list = [];
         foreach ($entries as $id => $entry) {
@@ -543,59 +479,7 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
             }
         }
 
-        return $this->planetListCache = $list;
-    }
-
-    /**
-     * Overlays the current planet's freshly recalculated state (after ResourceUpdate) onto the cached planet list rows.
-     *
-     * @param array<int, array<string, mixed>> $rows
-     * @param array<int|string, array<string, mixed>> $extra
-     */
-    private function overlayCurrentPlanet(array &$rows, array &$extra): void
-    {
-        $currentId = (int) ($this->state->PLANET['id'] ?? 0);
-        if ($currentId <= 0 || !isset($extra[$currentId])) {
-            return;
-        }
-        $cur = $this->state->PLANET;
-        $elements = $this->elements();
-        foreach (['field_current', 'field_max', 'b_building', 'b_building_id', 'b_hangar_id', 'last_update', 'metal', 'crystal', 'deuterium', 'metal_max', 'crystal_max', 'deuterium_max', 'metal_perhour', 'crystal_perhour', 'deuterium_perhour', 'energy', 'energy_used', 'id_luna'] as $col) {
-            if (array_key_exists($col, $cur)) {
-                $extra[$currentId][$col] = $cur[$col];
-                if (isset($rows[$currentId])) {
-                    $rows[$currentId][$col] = $cur[$col];
-                }
-            }
-        }
-        $extra[$currentId]['terraformer'] = $cur[$elements->column(TERRAFORMER)] ?? $extra[$currentId]['terraformer'] ?? 0;
-        $extra[$currentId]['moonbase'] = $cur[$elements->column(MOONBASE)] ?? $extra[$currentId]['moonbase'] ?? 0;
-        $extra[$currentId]['shipyard'] = $cur[$elements->column(SHIPYARD)] ?? $extra[$currentId]['shipyard'] ?? 0;
-    }
-
-    /**
-     * Planet IDs of the current player that have an active, unstarted wreckfield with ships to repair.
-     * Single lightweight query shared by the Empire rail and the queues overview.
-     *
-     * @return array<int, true>
-     */
-    protected function wreckfieldPlanetIds(): array
-    {
-        $rows = $this->db->select(
-            "SELECT wf.`planetID`
-             FROM %%PLANET_WRECKFIELD%% wf
-             INNER JOIN %%PLANETS%% p ON p.`id` = wf.`planetID`
-             WHERE p.`id_owner` = :userId AND p.`destruyed` = 0
-               AND (wf.`repair_order` IS NULL OR wf.`repair_order` = '')
-               AND wf.`ships` IS NOT NULL AND wf.`ships` != '';",
-            [':userId' => $this->state->USER['id']],
-        );
-        $ids = [];
-        foreach ($rows as $row) {
-            $ids[(int) $row['planetID']] = true;
-        }
-
-        return $ids;
+        return $list;
     }
 
     /**
@@ -603,10 +487,9 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
      *
      * @param array<int, array<string, mixed>> $rows  the user's planets
      * @param array<int|string, array<string, mixed>> $extra field counters per planet id
-     * @param array<int, true> $wreckfieldIds planet ids with an active unstarted wreckfield
      * @return array<int|string, array<string, mixed>>
      */
-    private function planetEntries(array $rows, array $extra, array $wreckfieldIds): array
+    private function planetEntries(array $rows, array $extra): array
     {
         $currentId = (int) $this->state->PLANET['id'];
         $now = $this->state->runtime->timestamp;
@@ -615,21 +498,21 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
             $more = $extra[$row['id']] ?? [];
             $build = $this->planetBuildEntry($row, $now);
             $entries[$row['id']] = [
-                'id'        => (int) $row['id'],
-                'name'      => $row['name'],
-                'galaxy'    => (int) $row['galaxy'],
-                'system'    => (int) $row['system'],
-                'planet'    => (int) $row['planet'],
-                'image'     => $row['image'],
-                'style'     => (int) $row['planet_style'],
-                'isMoon'    => $row['planet_type'] == PlanetType::Moon->value,
-                'current'   => (int) $row['id'] === $currentId,
-                'fields'    => (int) ($more['field_current'] ?? 0),
+                'id' => (int) $row['id'],
+                'name' => $row['name'],
+                'galaxy' => (int) $row['galaxy'],
+                'system' => (int) $row['system'],
+                'planet' => (int) $row['planet'],
+                'image' => $row['image'],
+                'style' => (int) $row['planet_style'],
+                'isMoon' => $row['planet_type'] == PlanetType::Moon->value,
+                'current' => (int) $row['id'] === $currentId,
+                'fields' => (int) ($more['field_current'] ?? 0),
                 'fieldsMax' => (int) (($more['field_max'] ?? 0) + floor(($more['terraformer'] ?? 0) * FIELDS_BY_TERRAFORMER) + ($more['moonbase'] ?? 0) * FIELDS_BY_MOONBASIS_LEVEL),
-                'build'     => $build,
-                'status'    => $this->planetStatus($row, $more, $now, isset($wreckfieldIds[(int) $row['id']])),
-                'moon'      => null,
-                'lunaId'    => (int) ($more['id_luna'] ?? 0),
+                'build' => $build,
+                'status' => $this->planetStatus($row, $more, $now),
+                'moon' => null,
+                'lunaId' => (int) ($more['id_luna'] ?? 0),
             ];
         }
 
@@ -647,11 +530,7 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
         if (!empty($row['b_building']) && !empty($row['b_building_id']) && $row['b_building'] > $now) {
             $queue = \App\Game\Core\StoredData::decode($row['b_building_id']);
             if (!empty($queue[0])) {
-                return [
-                    'id'    => (int) $queue[0][0],
-                    'level' => (int) $queue[0][1],
-                    'mode'  => (string) ($queue[0][4] ?? 'build'),
-                ];
+                return ['id' => (int) $queue[0][0], 'level' => (int) $queue[0][1], 'mode' => (string) ($queue[0][4] ?? 'build')];
             }
         }
 
@@ -660,15 +539,14 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
 
     /**
      * Status markers of one planet for the planet lists: building queue idle, shipyard idle (null without a shipyard),
-     * resources whose storage is full (stock projected from the last update), seconds until the building finishes,
-     * energy deficit on non-moon planets, and unstarted wreckfield presence.
+     * resources whose storage is full (stock projected from the last update) and the seconds until the building finishes.
      *
      * @param array<string, mixed> $row reduced planet row of the user's planet list
      * @param array<string, mixed> $more extra columns of the same planet (planetList query)
      *
-     * @return array{buildIdle: bool, shipIdle: bool|null, full: list<string>, buildLeft: int|null, energyDeficit: bool, hasWreckfield: bool}
+     * @return array{buildIdle: bool, shipIdle: bool|null, full: list<string>, buildLeft: int|null}
      */
-    private function planetStatus(array $row, array $more, int $now, bool $hasWreckfield = false): array
+    private function planetStatus(array $row, array $more, int $now): array
     {
         $buildLeft = !empty($row['b_building']) && !empty($row['b_building_id']) && $row['b_building'] > $now
             ? (int) $row['b_building'] - $now : null;
@@ -681,16 +559,12 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
                 $full[] = $res;
             }
         }
-        $isMoon = (int) ($row['planet_type'] ?? PlanetType::Planet->value) === PlanetType::Moon->value;
-        $energyFree = (float) ($more['energy'] ?? 0) + (float) ($more['energy_used'] ?? 0);
 
         return [
-            'buildIdle'     => $buildLeft === null,
-            'shipIdle'      => (int) ($more['shipyard'] ?? 0) > 0 ? empty($more['b_hangar_id']) : null,
-            'full'          => $full,
-            'buildLeft'     => $buildLeft,
-            'energyDeficit' => !$isMoon && $energyFree < 0,
-            'hasWreckfield' => $hasWreckfield,
+            'buildIdle' => $buildLeft === null,
+            'shipIdle' => (int) ($more['shipyard'] ?? 0) > 0 ? empty($more['b_hangar_id']) : null,
+            'full' => $full,
+            'buildLeft' => $buildLeft,
         ];
     }
 
@@ -705,7 +579,7 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
 
         return [
             'used' => (int) $positions->currentPlanetCount($this->state->USER),
-            'max'  => (int) $positions->maxPlanetCount($this->state->USER),
+            'max' => (int) $positions->maxPlanetCount($this->state->USER),
         ];
     }
 
@@ -713,32 +587,31 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
      * The next hostile fleet (attack, ACS attack, destroy, missile of another player) still flying towards one of the player's
      * planets or moons, one query; null when none.
      *
-     * @return array{planetId: int, name: string, galaxy: int, system: int, planet: int, type: int, remaining: int}|null
+     * @return array{name: string, galaxy: int, system: int, planet: int, type: int, remaining: int}|null
      */
     private function hostileAlert(): ?array
     {
         $now = $this->state->runtime->timestamp;
-        $sql = "SELECT f.end_id, f.arrival_time, f.end_galaxy, f.end_system, f.end_planet, f.end_type, p.name
+        $sql = "SELECT f.arrival_time, f.end_galaxy, f.end_system, f.end_planet, f.end_type, p.name
             FROM %%FLEETS%% f LEFT JOIN %%PLANETS%% p ON p.id = f.end_id
             WHERE f.target_owner = :userId AND f.owner != :userId AND f.status = :outward
                 AND f.mission IN (1, 2, 9, 10) AND f.arrival_time > :now
             ORDER BY f.arrival_time ASC LIMIT 1;";
         $row = $this->db->selectSingle($sql, [
-            ':userId'  => $this->state->USER['id'],
+            ':userId' => $this->state->USER['id'],
             ':outward' => FLEET_OUTWARD,
-            ':now'     => $now,
+            ':now' => $now,
         ]);
         if (empty($row)) {
             return null;
         }
 
         return [
-            'planetId'  => (int) $row['end_id'],
-            'name'      => (string) $row['name'],
-            'galaxy'    => (int) $row['end_galaxy'],
-            'system'    => (int) $row['end_system'],
-            'planet'    => (int) $row['end_planet'],
-            'type'      => (int) $row['end_type'],
+            'name' => (string) $row['name'],
+            'galaxy' => (int) $row['end_galaxy'],
+            'system' => (int) $row['end_system'],
+            'planet' => (int) $row['end_planet'],
+            'type' => (int) $row['end_type'],
             'remaining' => (int) $row['arrival_time'] - $now,
         ];
     }
@@ -751,6 +624,11 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
      */
     private function resourceBar(object $config): array
     {
+        $universe = (int) ($this->state->USER['universe'] ?? 0);
+        if (UniverseRuleset::for($universe)->hasNewEconomy()) {
+            return $this->newEconomyResourceBar($config);
+        }
+
         $PLANET = $this->state->PLANET;
         $e = $this->elements();
 
@@ -779,6 +657,69 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
         }
 
         return $resourceTable;
+    }
+
+    /**
+     * The counters of the navigation in one query: open alliance matters the player may handle (applications as owner
+     * or with MANAGEAPPLY right, plus pending diplomacy requests as owner or with DIPLOMATIC right; players without an
+     * alliance have none) and the player's buddy requests.
+     *
+     * @return array{0: int|string, 1: int|string} [alliance requests, buddy requests]
+     */
+    private function navigationCounters(): array
+    {
+        $sql = "SELECT
+            (SELECT COUNT(r.applyID)
+                FROM %%ALLIANCE_REQUEST%% r
+                JOIN %%USERS%% u ON u.ally_id = r.allianceID
+                JOIN %%ALLIANCE%% a ON a.id = u.ally_id
+                LEFT JOIN %%ALLIANCE_RANK%% ra ON ra.allianceID = u.ally_id AND ra.rankID = u.ally_rank_id
+                WHERE r.allianceID = :allianceID AND u.id = :userID AND (u.id = a.ally_owner OR ra.MANAGEAPPLY = 1)) AS applies,
+            (SELECT COUNT(d.id)
+                FROM %%DIPLO%% d
+                JOIN %%USERS%% u ON u.ally_id = d.owner_2
+                JOIN %%ALLIANCE%% a ON a.id = u.ally_id
+                LEFT JOIN %%ALLIANCE_RANK%% ra ON ra.allianceID = u.ally_id AND ra.rankID = u.ally_rank_id
+                WHERE d.owner_2 = :allianceID AND accept = 0 AND u.id = :userID AND (u.id = a.ally_owner OR ra.DIPLOMATIC = 1)) AS diplos,
+            (SELECT COUNT(b.`id`) FROM %%BUDDY%% b
+                JOIN %%BUDDY_REQUEST%% br ON br.`id` = b.`id`
+                WHERE b.`owner` = :userID) AS buddies;";
+        $row = $this->db->selectSingle($sql, [
+            // no alliance has id 0: players without one count nothing
+            ':allianceID' => $this->state->USER['ally_id'] ?: 0,
+            ':userID' => $this->state->USER['id'],
+        ]);
+
+        return [$row['applies'] + $row['diplos'], $row['buddies']];
+    }
+
+    /**
+     * Open marketplace offers of other players in the player's universe (same conditions as the market list: still
+     * holding at the market, no buyer yet, not expired); 0 when the trade module is not available.
+     */
+    private function openTradeOffers(): int
+    {
+        if (!$this->viewHelpers()->isModuleAvailable(MODULE_MISSION_TRADE)) {
+            return 0;
+        }
+        $sql = 'SELECT COUNT(*) AS offers
+            FROM %%TRADES%% t
+            JOIN %%FLEETS%% f ON f.`id` = t.`seller_fleet_id`
+            WHERE t.`buyer_fleet_id` IS NULL
+            AND f.`mission` = :trade
+            AND f.`universe` = :universe
+            AND f.`status` = :fleetState
+            AND f.`stay_time` > :now
+            AND f.`owner` != :userID;';
+        $row = $this->db->selectSingle($sql, [
+            ':trade' => \App\Game\Enum\Mission::Trade->value,
+            ':universe' => $this->state->USER['universe'],
+            ':fleetState' => FLEET_HOLD,
+            ':now' => $this->state->runtime->timestamp,
+            ':userID' => $this->state->USER['id'],
+        ]);
+
+        return (int) ($row['offers'] ?? 0);
     }
 
     /**
@@ -826,9 +767,6 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
         return $deletion;
     }
 
-    /** @var array<string, string> process-level cache of $wikiSsoUrl from config/game.php by root path */
-    private static array $wikiSsoCache = [];
-
     /**
      * Community entries of the navigation (Discord, wiki, donate), see CommunityLinks::navLinks(). The wiki entry
      * keeps going through the wiki SSO route while `$wikiSsoUrl` is set in config/game.php (as WikiLoginController reads it).
@@ -837,15 +775,11 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
      */
     private function communityNav(bool $tutorialActive): array
     {
-        $rootPath = $this->state->runtime->rootPath;
-        if (!array_key_exists($rootPath, self::$wikiSsoCache)) {
-            self::$wikiSsoCache[$rootPath] = (static function (string $root): string {
-                require $root . 'config/game.php';
+        $wikiSsoUrl = (static function (string $rootPath): string {
+            require $rootPath . 'config/game.php';
 
-                return (string) ($wikiSsoUrl ?? '');
-            })($rootPath);
-        }
-        $wikiSsoUrl = self::$wikiSsoCache[$rootPath];
+            return (string) ($wikiSsoUrl ?? '');
+        })($this->state->runtime->rootPath);
         $config = $this->configs->get();
         $urls = [];
         foreach (\App\Game\Core\CommunityLinks::KEYS as $key) {
@@ -903,23 +837,23 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
         $config = $this->configs->get();
 
         return [
-            'vmode'      => $USER['urlaubs_modus'],
-            'authlevel'  => $USER['authlevel'],
+            'vmode' => $USER['urlaubs_modus'],
+            'authlevel' => $USER['authlevel'],
             'account_id' => $accountId,
-            'userID'     => $USER['id'],
-            'bodyclass'  => $this->getWindow(),
-            'game_name'  => $config->game_name,
-            'uni_name'   => $config->uni_name,
-            'debug'      => $config->debug,
-            'version'    => $config->version,
-            'date'       => explode("|", date('Y\|n\|j\|G\|i\|s\|Z', (int) $now)),
-            'dateMs'     => (int) (($now - floor($now)) * 1000),
+            'userID' => $USER['id'],
+            'bodyclass' => $this->getWindow(),
+            'game_name' => $config->game_name,
+            'uni_name' => $config->uni_name,
+            'debug' => $config->debug,
+            'version' => $config->version,
+            'date' => explode("|", date('Y\|n\|j\|G\|i\|s\|Z', (int) $now)),
+            'dateMs' => (int) (($now - floor($now)) * 1000),
             // first clock text, so the top bar does not change width when scripts/app/timers.js takes over
-            'serverClock'        => $this->clockText((clone $dateTimeUser)->setTimestamp((int) $now)),
+            'serverClock' => $this->clockText((clone $dateTimeUser)->setTimestamp((int) $now)),
             'isPlayerCardActive' => $this->viewHelpers()->isModuleAvailable(MODULE_PLAYERCARD),
-            'REV'                => substr($config->version, -4),
-            'Offset'             => $dateTimeUser->getOffset() - $dateTimeServer->getOffset(),
-            'themeSettings'      => $THEME->getStyleSettings(),
+            'REV' => substr($config->version, -4),
+            'Offset' => $dateTimeUser->getOffset() - $dateTimeServer->getOffset(),
+            'themeSettings' => $THEME->getStyleSettings(),
         ];
     }
 
@@ -935,7 +869,7 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
     {
         \App\Routing\PublicCache::withdraw($this->state->request);
         $context = [
-            'message'         => $message,
+            'message' => $message,
             'redirectButtons' => $redirectButtons,
         ];
 
@@ -991,7 +925,7 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
         $sql = "UPDATE %%PLANETS%% SET last_update = :lastUpdateTime WHERE id = :planetId";
         $db->update($sql, [
             ':lastUpdateTime' => $this->state->runtime->timestamp,
-            ':planetId'       => $PLANET['id'],
+            ':planetId' => $PLANET['id'],
         ]);
     }
 
@@ -1017,16 +951,16 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
         }
 
         return array_replace($data, [
-            'lang'         => $LNG->getLanguage(),
-            'dpath'        => $THEME->getTheme(),
-            'themeCssPath' => $THEME->getThemeCssPath(),
+            'lang'              => $LNG->getLanguage(),
+            'dpath'             => $THEME->getTheme(),
+            'themeCssPath'      => $THEME->getThemeCssPath(),
             // also in fragments (ajax window): page templates read the row counts of the theme
-            'themeSettings'    => $THEME->getStyleSettings(),
-            'basepath'         => $this->state->runtime->protocol . $this->state->runtime->httpHost . $this->state->runtime->httpBase,
-            'TIMEZONESTRING'   => $this->state->USER['timezone'],
-            'signalColors'     => $this->state->USER['signalColors'],
-            'decimalSeparator' => $this->state->USER['decimal_separator'],
-            'numberSuffixes'   => (new NumberAbbreviation())->suffixesForLang($LNG->getLanguage()),
+            'themeSettings'     => $THEME->getStyleSettings(),
+            'basepath'          => $this->state->runtime->protocol . $this->state->runtime->httpHost . $this->state->runtime->httpBase,
+            'TIMEZONESTRING'    => $this->state->USER['timezone'],
+            'signalColors'      => $this->state->USER['signalColors'],
+            'decimalSeparator'  => $this->state->USER['decimal_separator'],
+            'numberSuffixes'    => (new NumberAbbreviation())->suffixesForLang($LNG->getLanguage()),
         ]);
     }
 
@@ -1071,5 +1005,94 @@ abstract class AbstractGameController implements GameControllerInterface, \App\C
     {
         // $this->updatePlanetTime();
         $this->http()->redirectTo($url);
+    }
+
+    /**
+     * Top-bar stocks for the new economy: four minerals (no basic income added on top of _perhour),
+     * energy, and account-level 星徽. Dark matter (resource group 3) is omitted.
+     *
+     * @return array<int|string, array<string, mixed>>
+     */
+    private function newEconomyResourceBar(object $config): array
+    {
+        $PLANET = $this->state->PLANET;
+        $e = $this->elements();
+        $rules = UniverseRuleset::for((int) $this->state->USER['universe']);
+        $names = NewEconomyUiText::resourceNames();
+        $resourceTable = [];
+        foreach ($e->resourceIds(1) as $resourceID) {
+            $col = $e->column($resourceID);
+            $maxCol = $col . '_max';
+            $perCol = $col . '_perhour';
+            $stock = (float) ($PLANET[$col] ?? 0);
+            $max = (float) ($PLANET[$maxCol] ?? 0);
+            $full = $max > 0 && $stock >= $max;
+            $resourceTable[$resourceID] = [
+                'name' => $col,
+                'playerName' => $names[$resourceID] ?? $rules->playerName($resourceID),
+                'current' => floor($stock),
+                'max' => $max,
+                'production' => (float) ($PLANET[$perCol] ?? 0),
+                'stopped' => $full,
+                'stoppedText' => $full ? NewEconomyUiText::STOPPED_FULL : '',
+                'placeholderIcon' => false,
+                'placeholderGlyph' => '',
+            ];
+        }
+        foreach ($e->resourceIds(2) as $resourceID) {
+            $col = $e->column($resourceID);
+            $resourceTable[$resourceID] = [
+                'name' => $col,
+                'playerName' => $names[$resourceID] ?? $rules->playerName($resourceID),
+                'used' => $PLANET[$col . '_used'] ?? 0,
+                'max' => $PLANET[$col] ?? 0,
+            ];
+        }
+        $resourceTable['soft'] = [
+            'name' => 'soft_currency',
+            'playerName' => $rules->softCurrencyPlayerName(),
+            'current' => (int) ($this->state->USER['soft_currency'] ?? 0),
+            'placeholderIcon' => false,
+            'href' => true,
+            'hrefRoute' => 'game_command_goals_show',
+        ];
+
+        return $resourceTable;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+
+    private function applyNewEconomyLanguage(): void
+    {
+        $universe = (int) ($this->state->USER['universe'] ?? 0);
+        if (!UniverseRuleset::for($universe)->hasNewEconomy()) {
+            return;
+        }
+        $LNG = $this->state->LNG ?? null;
+        if (is_object($LNG) && method_exists($LNG, 'applyNewEconomyOverlay')) {
+            $LNG->applyNewEconomyOverlay($universe);
+        } elseif (is_object($LNG)) {
+            NewEconomyLanguageOverlay::applyTo($LNG, $universe);
+        }
+    }
+
+    private function tickNewEconomyCommandGoals(): void
+    {
+        $universe = (int) ($this->state->USER['universe'] ?? 0);
+        $service = CommandGoalHooks::service($this->db ?? null, $universe);
+        if ($service === null || empty($this->state->USER['id'])) {
+            return;
+        }
+        $ratio = CommandGoalService::energyRatioFromPlanet($this->state->PLANET ?? []);
+        $service->onRequest((int) $this->state->USER['id'], $ratio, (int) $this->state->runtime->timestamp);
+    }
+
+    public function warehouseReliefContext(object $config): array
+    {
+        $warehouse = new WarehousePolicy();
+
+        return $warehouse->reliefFromConfig((int) $this->state->runtime->timestamp, $config);
     }
 }

@@ -1,5 +1,7 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
 /**
  *  2Moons
  *   by Jan-Otto Kröpke 2009-2016
@@ -23,13 +25,16 @@ use Symfony\Component\HttpFoundation\Response;
 use App\Game\Core\CombatReportValue;
 use App\Game\Core\StoredData;
 use App\Game\Enum\PlanetType;
+use App\Game\Core\UniverseRuleset;
+use App\Game\Assembly\AssemblyCatalog;
+use App\Game\Assembly\FleetSnapshotMath;
 
 /**
  * Battle report page (/report/{raport}, also without login): renders a stored combat report for its participants.
  */
 class RaportController extends AbstractGameController
 {
-    protected bool $disableEcoSystem = true;
+    protected $disableEcoSystem = true;
 
     /**
      * Marks whether a wreck field was created and hides repair data from viewers that are not the defender.
@@ -60,7 +65,7 @@ class RaportController extends AbstractGameController
 
         $db = $this->db;
 
-        $RID = $this->input()->string('raport');
+        $RID		= $this->input()->string('raport');
 
         if ($RID == 0) {
             return $this->messageResponse($LNG['sys_raport_amount_error']);
@@ -68,7 +73,7 @@ class RaportController extends AbstractGameController
 
         $sql = "SELECT raport,attacker,defender,battleengine FROM %%RW%% WHERE rid = :reportID;";
         $reportData = $db->selectSingle($sql, [
-            ':reportID' => $RID,
+            ':reportID'	=> $RID,
         ]);
 
         if (empty($reportData)) {
@@ -77,13 +82,12 @@ class RaportController extends AbstractGameController
 
         [$showDetails, $isDefender] = $this->detailAccess($reportData);
         $isParticipant = $this->isParticipant($reportData);
-        $isSimulated = str_starts_with((string) $reportData['attacker'], 'sim:');
         $hasDefendingPlayer = $this->hasDefendingPlayer($reportData);
 
         $Info = null;
         if (!$showDetails) {
             $reportData = $this->reducedReport($RID);
-            $Info = [$reportData["attacker"], $reportData["defender"]];
+            $Info		= [$reportData["attacker"], $reportData["defender"]];
         }
 
         if (empty($reportData)) {
@@ -98,7 +102,7 @@ class RaportController extends AbstractGameController
         }
 
         $combatReport = $this->prepareReport($combatReport, $isDefender, $reportData['battleengine'] === 'rust');
-        $context = $this->reportContext($combatReport, $Info, $RID, $showDetails, $isParticipant, $reportData['battleengine'] === 'rust', $isSimulated);
+        $context = $this->reportContext($combatReport, $Info, $RID, $showDetails, $isParticipant, $reportData['battleengine'] === 'rust');
 
         return $this->render($reportData['battleengine'] === 'rust' ? 'game/shared.mission.raport.rust.html.twig' : 'game/shared.mission.raport.html.twig', $context);
     }
@@ -129,8 +133,8 @@ class RaportController extends AbstractGameController
         $LNG = $this->state->LNG;
         $USER = $this->state->USER;
 
-        $combatReport['time'] = $this->viewHelpers()->formatDate($LNG['php_tdformat'], $combatReport['time'], $USER['timezone']);
-        $combatReport = $this->applyViewerPerspective($combatReport, $isDefender);
+        $combatReport['time']	= $this->viewHelpers()->formatDate($LNG['php_tdformat'], $combatReport['time'], $USER['timezone']);
+        $combatReport			= $this->applyViewerPerspective($combatReport, $isDefender);
 
         if ($rust) {
             $combatReport = $this->sortRustRounds($combatReport);
@@ -146,26 +150,30 @@ class RaportController extends AbstractGameController
      * @param array<int, mixed>|null $Info attacker and defender of a reduced report
      * @return array<string, mixed>
      */
-    private function reportContext(
-        array  $combatReport,
-        ?array $Info,
-        string $RID,
-        bool   $showDetails,
-        bool   $isParticipant,
-        bool   $rust,
-        bool   $isSimulated = false,
-    ): array {
+    private function reportContext(array $combatReport, ?array $Info, string $RID, bool $showDetails, bool $isParticipant, bool $rust): array
+    {
         $LNG = $this->state->LNG;
         $e = $this->elements();
 
+        $newEconomy = UniverseRuleset::for((int) ($this->state->USER['universe'] ?? $combatReport['universe'] ?? 0))->hasNewEconomy();
+        $recCapacity = $e->capacity(SHIP_RECYCLER);
+        $recyclerLabel = $LNG['tech'][SHIP_RECYCLER] ?? '';
+        if ($newEconomy) {
+            $hull = (new AssemblyCatalog())->hull(FleetSnapshotMath::HULL_RECYCLER);
+            $recCapacity = (int) ($hull['cargo'] ?? $recCapacity);
+            $recyclerLabel = (string) ($hull['name'] ?? '回收舰');
+        }
+
         return [
-            'Raport'       => $combatReport,
-            'Info'         => $Info,
-            'pageTitle'    => $LNG['sys_mess_attack_report'],
-            'recCapacity'  => $e->capacity(SHIP_RECYCLER),
-            'valueSummary' => $showDetails ? $this->valueSummary($combatReport, $rust) : null,
-            'shareUrl'     => $this->routeUrl('game_raport_show', ['raport' => $RID]),
-            'actions'      => $isParticipant ? $this->participantActions($combatReport, $rust, $isSimulated) : null,
+            'Raport'        => $combatReport,
+            'Info'          => $Info,
+            'pageTitle'     => $LNG['sys_mess_attack_report'],
+            'recCapacity'   => $recCapacity,
+            'recyclerLabel' => $recyclerLabel,
+            'newEconomy'    => $newEconomy,
+            'valueSummary'  => $showDetails ? $this->valueSummary($combatReport, $rust) : null,
+            'shareUrl'      => $this->routeUrl('game_raport_show', ['raport' => $RID]),
+            'actions'       => $isParticipant ? $this->participantActions($combatReport, $rust) : null,
         ];
     }
 
@@ -183,6 +191,11 @@ class RaportController extends AbstractGameController
         foreach (array_merge($e->ids('fleet'), $e->ids('defense')) as $id) {
             $cost = $e->cost($id);
             $prices[$id] = [$cost->metal, $cost->crystal, $cost->deuterium];
+        }
+        foreach ($report['unitCosts'] ?? [] as $id => $cost) {
+            if (is_array($cost) && count($cost) >= 2) {
+                $prices[$id] = [$cost[0] ?? 0, $cost[1] ?? 0, $cost[2] ?? 0];
+            }
         }
         $calc = new CombatReportValue($prices);
         $sides = $calc->sideLosses($rust ? CombatReportValue::fleetsFromRust($report) : CombatReportValue::fleetsFromClassic($report));
@@ -227,29 +240,26 @@ class RaportController extends AbstractGameController
 
     /**
      * Data for the action row of a participant: the target coordinates of the report, the debris total, and a simulator
-     * prefill query (battleinput of the simulator, one slot per fleet pair) built from the first round. Simulated reports
-     * without real target coordinates set `hasTarget` to false so target buttons are suppressed.
+     * prefill query (battleinput of the simulator, one slot per fleet pair) built from the first round.
      *
      * @param array<string, mixed> $report decoded report
      * @return array<string, mixed>|null null when the report carries no target coordinates
      */
-    private function participantActions(array $report, bool $rust, bool $isSimulated = false): ?array
+    private function participantActions(array $report, bool $rust): ?array
     {
         $target = $report['koords'] ?? null;
         if (!is_array($target) || count($target) < 3) {
             return null;
         }
-        $hasTarget = !$isSimulated || !empty($report['extraInfo']['realTarget']);
 
         return [
-            'hasTarget' => $hasTarget,
-            'galaxy'    => (int) $target[0],
-            'system'    => (int) $target[1],
-            'planet'    => (int) $target[2],
-            'type'      => (int) ($target[3] ?? PlanetType::Planet->value),
-            'debris'    => array_sum($report['debris'] ?? []),
-            'moon'      => ($report['mode'] ?? 0) == 1,
-            'sim'       => $this->simulatorPrefill($report, $rust),
+            'galaxy'  => (int) $target[0],
+            'system'  => (int) $target[1],
+            'planet'  => (int) $target[2],
+            'type'    => (int) ($target[3] ?? PlanetType::Planet->value),
+            'debris'  => array_sum($report['debris'] ?? []),
+            'moon'    => ($report['mode'] ?? 0) == 1,
+            'sim'     => $this->simulatorPrefill($report, $rust),
         ];
     }
 
@@ -363,12 +373,12 @@ class RaportController extends AbstractGameController
         $showDetails = $isAttacker || $isDefender;
         $sql = "SELECT ally_id FROM %%USERS%% WHERE id = :pID;";
         $allyID = $db->selectSingle($sql, [
-            ':pID' => $USER['id'],
+            ':pID'	=> $USER['id'],
         ], 'ally_id');
         if (!$showDetails && $allyID > 0) {
             foreach ($attackers as $atterID) {
                 $aID = $db->selectSingle($sql, [
-                    ':pID' => $atterID,
+                    ':pID'	=> $atterID,
                 ], 'ally_id');
                 if ($allyID == $aID) {
                     $showDetails = true;
@@ -378,7 +388,7 @@ class RaportController extends AbstractGameController
             if (!$showDetails) {
                 foreach ($defenders as $defferID) {
                     $aID = $db->selectSingle($sql, [
-                        ':pID' => $defferID,
+                        ':pID'	=> $defferID,
                     ], 'ally_id');
                     if ($allyID == $aID) {
                         $showDetails = true;
@@ -417,7 +427,7 @@ class RaportController extends AbstractGameController
 		WHERE rid = :reportID;";
 
         return $this->db->selectSingle($sql, [
-            ':reportID' => $RID,
+            ':reportID'	=> $RID,
         ]);
     }
 

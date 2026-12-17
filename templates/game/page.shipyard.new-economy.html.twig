@@ -1,0 +1,67 @@
+{% extends 'game/layout.full.html.twig' %}
+{% import '_macros/ui.html.twig' as ui %}
+
+{% block title %}{{ copy.title }}{{ parent() }}
+{% endblock %}
+{% block pagehead %}{{ ui.page_head(copy.title, kind == 'turret' or kind == 'defense' ? 'shield' : 'rocket') }}{% endblock %}
+
+{% block content %}
+<link rel="stylesheet" href="./styles/resource/css/app/blueprint-hangar.css?v={{ asset_version }}">
+<section class="blueprint-hangar">
+	<nav class="blueprint-hangar__tabs" aria-label="船坞入口">
+		<a href="{{ path('game_assembly_show', {kind: kind == 'turret' or kind == 'defense' ? 'turret' : 'ship'}) }}">装配</a>
+		<a href="{{ path('game_shipyard_show', {kind: 'shipyard'}) }}"{% if kind != 'turret' and kind != 'defense' %} aria-current="page"{% endif %}>船坞</a>
+		<a href="{{ path('game_shipyard_show', {kind: 'defense'}) }}"{% if kind == 'turret' or kind == 'defense' %} aria-current="page"{% endif %}>防御</a>
+	</nav>
+
+	{% if flash %}<p class="blueprint-hangar__flash" role="status">{{ flash }}</p>{% endif %}
+	{% if view.message %}<p class="blueprint-hangar__notice">{{ view.message }}</p>{% endif %}
+
+	{% if not view.empty %}
+		<header class="blueprint-hangar__head">
+			<h2>{{ kind == 'turret' or kind == 'defense' ? '防御蓝图' : '舰船蓝图' }}</h2>
+			<span>{{ view.blueprints|length }} 个蓝图</span>
+		</header>
+
+		<ul class="blueprint-hangar__grid">
+			{% for bp in view.blueprints %}
+				<li class="blueprint-card">
+					<div class="blueprint-card__art">
+						<img src="{{ theme_asset('assembly/hulls/' ~ bp.hull_key ~ '.webp') }}" alt="{{ bp.name }}" loading="lazy">
+						<span class="blueprint-card__level">× {{ bp.owned|default(0) }}</span>
+					</div>
+					<div class="blueprint-card__body">
+						<h3>{{ bp.name }}</h3>
+						<div class="blueprint-card__cost">
+							<span title="{{ LNG.tech[901] }}"><img src="{{ theme_asset('images/metal.webp') }}" alt=""><b>{{ bp.cost.metal }}</b></span>
+							<span title="{{ LNG.tech[902] }}"><img src="{{ theme_asset('images/crystal.webp') }}" alt=""><b>{{ bp.cost.crystal }}</b></span>
+							<span title="{{ LNG.tech[903] }}"><img src="{{ theme_asset('images/deuterium.webp') }}" alt=""><b>{{ bp.cost.deut }}</b></span>
+							<span title="{{ LNG.tech[904]|default('硅尘') }}"><img src="{{ theme_asset('images/silica.webp') }}" alt=""><b>{{ bp.cost.silica }}</b></span>
+						</div>
+						<div class="blueprint-card__time"><span>◷</span> {{ getRestTimeFormat(bp.time_1x, true) }}</div>
+						<form action="{{ path('game_shipyard_order', {kind: (kind == 'turret' or kind == 'defense') ? 'defense' : 'shipyard'}) }}" method="post" class="blueprint-card__order">
+							<input type="hidden" name="kind" value="{{ kind == 'turret' or kind == 'defense' ? 'defense' : 'shipyard' }}">
+							<input type="hidden" name="blueprint_id" value="{{ bp.id }}">
+							<input type="number" name="quantity" value="1" min="1" aria-label="{{ bp.name }} 数量">
+							<button type="submit" class="btn--primary btn-sm">建造</button>
+						</form>
+					</div>
+				</li>
+			{% endfor %}
+		</ul>
+
+		<header class="blueprint-hangar__head">
+			<h2>建造队列</h2>
+			<span>{{ view.queue|length }} 订单</span>
+		</header>
+		{% if view.queue is empty %}
+			<p class="blueprint-hangar__empty">队列中没有舰船。</p>
+		{% else %}
+			<ul class="blueprint-hangar__queue">
+				{% for row in view.queue %}
+					<li data-blueprint-queue-row><span>蓝图 #{{ row.blueprint_id }} × {{ row.quantity }}</span><strong><span class="countdown mono" data-time="{{ row.remaining_seconds|default(row.time_actual) }}"></span></strong></li>
+				{% endfor %}
+			</ul>
+		{% endif %}{% endif %}
+</section>
+<script src="./scripts/game/blueprint-countdown.js?v={{ asset_version }}" defer></script>{% endblock %}

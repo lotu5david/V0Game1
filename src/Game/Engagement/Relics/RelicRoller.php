@@ -50,21 +50,13 @@ final class RelicRoller
         return array_key_last($weights);
     }
 
-    /**
-     * Slots that can roll a relic: at least one main stat configured.
-     *
-     * @return list<int>
-     */
+    /** Slots that can roll a relic: at least one main stat configured. @return list<int> */
     public function slots(): array
     {
         return array_values(array_filter(array_keys(RelicCatalog::SLOTS), fn(int $slot): bool => ($this->config['slots'][$slot] ?? []) !== []));
     }
 
-    /**
-     * Codes of the enabled sets.
-     *
-     * @return list<string>
-     */
+    /** Codes of the enabled sets. @return list<string> */
     public function sets(): array
     {
         return array_keys(array_filter($this->config['sets'], static fn(array $set): bool => $set['enabled']));
@@ -94,12 +86,12 @@ final class RelicRoller
         $mainStat = $mains[($this->rand)(0, count($mains) - 1)];
 
         return [
-            'slot'       => $slot,
-            'set'        => $set,
-            'rarity'     => $rarity,
-            'main_stat'  => $mainStat,
+            'slot' => $slot,
+            'set' => $set,
+            'rarity' => $rarity,
+            'main_stat' => $mainStat,
             'main_value' => $this->value((float) $this->config['slots'][$slot][$mainStat], $rarity),
-            'subs'       => $this->subs($slot, $rarity, $mainStat),
+            'subs' => $this->subs($slot, $rarity, $mainStat),
         ];
     }
 
@@ -132,10 +124,7 @@ final class RelicRoller
             $index = ($this->rand)(0, count($pool) - 1);
             $stat = $pool[$index];
             array_splice($pool, $index, 1);
-            $subs[] = [
-                'stat'  => $stat,
-                'value' => $this->value((float) $this->config['subs'][$stat]['max'], $rarity),
-            ];
+            $subs[] = ['stat' => $stat, 'value' => $this->value((float) $this->config['subs'][$stat]['max'], $rarity)];
         }
 
         return $subs;

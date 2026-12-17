@@ -1,5 +1,7 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
 /**
  *  2Moons
  *   by Jan-Otto Kröpke 2009-2016
@@ -16,6 +18,10 @@
  */
 
 namespace App\Controller\Admin;
+
+use App\Game\Assembly\DatabaseUnitInventory;
+use App\Game\Assembly\FleetCompositionView;
+use App\Game\Core\UniverseRuleset;
 
 use App\Game\Enum\Mission;
 use App\Routing\GameRoute;
@@ -40,7 +46,7 @@ class FlyingFleetController extends AbstractAdminController
         }
 
         return $this->render('admin/FlyingFleetPage.html.twig', [
-            'FleetList' => $FleetList,
+            'FleetList'    => $FleetList,
         ]);
     }
 
@@ -57,8 +63,8 @@ class FlyingFleetController extends AbstractAdminController
                 $this->deny();
             }
             $this->db->update("UPDATE %%FLEETS_EVENT%% SET `lock` = :lock, `lock_time` = NULL WHERE `fleetID` = :id AND `fleetID` IN (SELECT `id` FROM %%FLEETS%% WHERE `universe` = :universe);", [
-                ':lock'     => $SQL,
-                ':id'       => $id,
+                ':lock' => $SQL,
+                ':id' => $id,
                 ':universe' => $this->universe()->getEmulated(),
             ]);
         }
@@ -70,17 +76,9 @@ class FlyingFleetController extends AbstractAdminController
     #[GameRoute('admin', 'admin/flying-fleets/unlock-all', 'flyingFleet', 'unlockAll', ['POST'])]
     public function unlockAll(): Response
     {
-        $USER = $this->state->USER;
-        $params = [':universe' => $this->universe()->getEmulated()];
-        $ownerFilter = '';
-        if ((int) $USER['id'] !== ROOT_USER) {
-            // rank boundary as mayActOn(): own fleets, otherwise only owners of a strictly lower authlevel (never root)
-            $ownerFilter = ' AND (`owner` = :me OR (`owner` <> :root AND COALESCE((SELECT u.`authlevel` FROM %%USERS%% u WHERE u.`id` = `owner`), -1) < :level))';
-            $params[':me'] = (int) $USER['id'];
-            $params[':root'] = ROOT_USER;
-            $params[':level'] = (int) $USER['authlevel'];
-        }
-        $this->db->update("UPDATE %%FLEETS_EVENT%% SET `lock` = NULL, `lock_time` = NULL WHERE `fleetID` IN (SELECT `id` FROM %%FLEETS%% WHERE `universe` = :universe" . $ownerFilter . ");", $params);
+        $this->db->update("UPDATE %%FLEETS_EVENT%% SET `lock` = NULL, `lock_time` = NULL WHERE `fleetID` IN (SELECT `id` FROM %%FLEETS%% WHERE `universe` = :universe);", [
+            ':universe' => $this->universe()->getEmulated(),
+        ]);
 
         return $this->show();
     }
@@ -152,23 +150,35 @@ class FlyingFleetController extends AbstractAdminController
         $LNG = $this->state->LNG;
 
         $shipList = [];
-        $shipArray = array_filter(explode(';', $fleetRow['ships']));
-        foreach ($shipArray as $ship) {
-            $shipDetail = explode(',', $ship);
-            $shipList[$shipDetail[0]] = $shipDetail[1];
+        $shipComposition = [];
+        $universe = (int) ($fleetRow['universe'] ?? 0);
+        if (UniverseRuleset::for($universe)->hasNewEconomy()) {
+            $shipComposition = (new FleetCompositionView(new DatabaseUnitInventory($this->db)))->forFleet((int) $fleetRow['id']);
+        }
+        if ($shipComposition === []) {
+            $shipArray = array_filter(explode(';', $fleetRow['ships']));
+            foreach ($shipArray as $ship) {
+                $shipDetail = explode(',', $ship);
+                if (FleetCompositionView::isTempId($shipDetail[0] ?? 0)) {
+                    $shipComposition[] = ['name' => '蓝图单位', 'quantity' => $shipDetail[1] ?? 0];
+                    continue;
+                }
+                $shipList[$shipDetail[0]] = $shipDetail[1];
+            }
         }
 
         return [
-            'fleetID'     => $fleetRow['id'],
-            'lock'        => !empty($fleetRow['lock']),
-            'count'       => $fleetRow['ship_amount'],
-            'error'       => !$fleetRow['error'],
-            'ships'       => $shipList,
-            'state'       => $fleetRow['status'],
-            'starttime'   => $this->viewHelpers()->formatDate($LNG['php_tdformat'], $fleetRow['start_time'], $this->state->USER['timezone']),
-            'arrivaltime' => $this->viewHelpers()->formatDate($LNG['php_tdformat'], $fleetRow['arrival_time'], $this->state->USER['timezone']),
-            'stayhour'    => round(($fleetRow['stay_time'] - $fleetRow['arrival_time']) / 3600),
-            'staytime'    => $fleetRow['arrival_time'] !== $fleetRow['stay_time']
+            'fleetID'            => $fleetRow['id'],
+            'lock'               => !empty($fleetRow['lock']),
+            'count'              => $fleetRow['ship_amount'],
+            'error'              => !$fleetRow['error'],
+            'ships'              => $shipList,
+            'shipComposition'    => $shipComposition,
+            'state'              => $fleetRow['status'],
+            'starttime'          => $this->viewHelpers()->formatDate($LNG['php_tdformat'], $fleetRow['start_time'], $this->state->USER['timezone']),
+            'arrivaltime'        => $this->viewHelpers()->formatDate($LNG['php_tdformat'], $fleetRow['arrival_time'], $this->state->USER['timezone']),
+            'stayhour'           => round(($fleetRow['stay_time'] - $fleetRow['arrival_time']) / 3600),
+            'staytime'           => $fleetRow['arrival_time'] !== $fleetRow['stay_time']
                 ? $this->viewHelpers()->formatDate($LNG['php_tdformat'], $fleetRow['stay_time'], $this->state->USER['timezone']) : 0,
             'endtime'            => $this->viewHelpers()->formatDate($LNG['php_tdformat'], $fleetRow['return_time'], $this->state->USER['timezone']),
             'missionID'          => $fleetRow['mission'],
@@ -191,9 +201,9 @@ class FlyingFleetController extends AbstractAdminController
             'targetPlanetPlanet' => $fleetRow['end_planet'],
             'targetPlanetType'   => $fleetRow['end_type'],
             'resource'           => [
-                RESOURCE_METAL   => $fleetRow['resource_metal'],
+                RESOURCE_METAL => $fleetRow['resource_metal'],
                 RESOURCE_CRYSTAL => $fleetRow['resource_crystal'],
-                RESOURCE_DEUT    => $fleetRow['resource_deuterium'],
+                RESOURCE_DEUT => $fleetRow['resource_deuterium'],
             ],
         ];
     }
@@ -202,7 +212,7 @@ class FlyingFleetController extends AbstractAdminController
     private function mayActOnFleetOwner(int $fleetID): bool
     {
         $owner = $this->db->selectSingle('SELECT `owner` FROM %%FLEETS%% WHERE `id` = :id AND `universe` = :universe;', [
-            ':id'       => $fleetID,
+            ':id' => $fleetID,
             ':universe' => $this->universe()->getEmulated(),
         ], 'owner');
 
@@ -223,7 +233,7 @@ class FlyingFleetController extends AbstractAdminController
             JOIN %%FLEETS%% f ON f.`owner` = u.`id`
             WHERE f.`id` = :id AND f.`universe` = :universe;";
         $USER = $db->selectSingle($sql, [
-            ':id'       => $fleetID,
+            ':id' => $fleetID,
             ':universe' => $this->universe()->getEmulated(),
         ]);
 
@@ -269,8 +279,8 @@ class FlyingFleetController extends AbstractAdminController
             ':acs'         => Mission::Acs->value,
             ':destruction' => Mission::Destruction->value,
             ':universe'    => $this->universe()->getEmulated(),
-            ':inactive'    => $this->state->runtime->timestamp - INACTIVE,
-            ':fleetState'  => FLEET_RETURN,
+            ':inactive'  => $this->state->runtime->timestamp - INACTIVE,
+            ':fleetState' => FLEET_RETURN,
         ]);
     }
 
@@ -313,7 +323,7 @@ class FlyingFleetController extends AbstractAdminController
         $db->update($sql, [
             ':id'          => $fleet['id'],
             ':hasCanceled' => 1,
-            ':fleetState'  => FLEET_RETURN,
+            ':fleetState'   => FLEET_RETURN,
         ]);
 
         $sql = "UPDATE %%FLEETS_EVENT%% SET

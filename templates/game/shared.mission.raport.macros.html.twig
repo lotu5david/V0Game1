@@ -1,16 +1,17 @@
+{# Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src. #}
 {# Combat report building blocks shared by the classic and the rust report template. #}
 
 {# Player name, linked to the player card when the report knows the player id. #}
 {% macro player_name(name, playerId) %}{% if playerId > 0 %}<a href="{{ path('game_player_card_show', {id: playerId}) }}" data-action="dialog-playercard" data-id="{{ playerId }}">{{ name }}</a>{% else %}{{ name }}{% endif %}{% endmacro %}
 
 {# Fleet card header: role, player, coordinates (hidden for viewers without access), tech levels in percent. #}
-{% macro fleet_head(role, name, coords, tech, hidden, gone, playerId = 0) %}
+{% macro fleet_head(role, name, coords, tech, hidden, gone, playerId = 0, showTech = true) %}
 <header class="cr-fleet__head">
 	<span class="cr-fleet__role">{{ icon(role == 'attacker' ? 'swords' : 'shield') }}{{ role == 'attacker' ? LNG.sys_attack_attacker_pos : LNG.sys_attack_defender_pos }}</span>
 	<strong class="cr-fleet__name">{{ _self.player_name(name, playerId) }}</strong>
 	{% if hidden %}<span class="cr-coords">[XX:XX:XX]</span>{% elseif coords %}<span class="cr-coords">{{ coords }}</span>{% endif %}
 	{% if gone %}<span class="cr-pill cr-pill--lost">{{ icon('skull') }}{{ LNG.sys_destroyed }}</span>{% endif %}
-	{% if tech and not hidden %}
+	{% if tech and not hidden and showTech %}
 	<ul class="cr-tech">
 		<li><span>{{ LNG.sys_ship_weapon }}</span> {{ tech[0] }}%</li>
 		<li><span>{{ LNG.sys_ship_shield }}</span> {{ tech[1] }}%</li>

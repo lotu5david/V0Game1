@@ -72,14 +72,35 @@
 		{% endif %}
 	{% endif %}
 
-	{% set hangarKind = mode == 'defense' ? 'defense' : 'shipyard' %}
-	<div class="toolbar" id="hangar-presets" data-presets-kind="{{ hangarKind }}">
-		<button type="button" class="btn--small" id="hangar-preset-save" disabled title="{{ LNG.hq_save_preset_title|e('html_attr') }}">{{ icon('plus') }} {{ LNG.hq_save_preset }}</button>
-		<span id="hangar-preset-list" class="segmented" role="group" hidden></span>
-	</div>
-
-	{% set kindUrl = path('game_shipyard_order', {kind: hangarKind}) %}
-	<form id="hangar-order-form" action="{{ kindUrl }}" method="post" data-keep-scroll>
+	{% set kindUrl = path('game_shipyard_order', {kind: mode == 'defense' ? 'defense' : 'shipyard'}) %}
+	{% if mode == "fleet" and blueprints|default([]) %}
+		<section class="classic-blueprint-section">
+			<h2>启用中的舰船蓝图</h2>
+			<ul class="classic-blueprint-grid">
+				{% for bp in blueprints %}
+					<li class="classic-blueprint-card">
+						<img src="{{ theme_asset('assembly/hulls/' ~ bp.hull_key ~ '.webp') }}" alt="{{ bp.name }}" loading="lazy">
+						<div class="classic-blueprint-card__body">
+							<h3>{{ bp.name }}</h3>
+							<div class="classic-blueprint-card__cost">
+								<span><img src="{{ theme_asset('images/metal.webp') }}" alt=""><b>{{ bp.cost.metal }}</b></span>
+								<span><img src="{{ theme_asset('images/crystal.webp') }}" alt=""><b>{{ bp.cost.crystal }}</b></span>
+								<span><img src="{{ theme_asset('images/deuterium.webp') }}" alt=""><b>{{ bp.cost.deut }}</b></span>
+								<span><img src="{{ theme_asset('images/silica.webp') }}" alt=""><b>{{ bp.cost.silica }}</b></span>
+							</div>
+							<div class="classic-blueprint-card__time">◷ {{ getRestTimeFormat(bp.time_1x, true) }}</div>
+							<form action="{{ kindUrl }}" method="post" class="classic-blueprint-card__order">
+								<input type="hidden" name="blueprint_id" value="{{ bp.id }}">
+								<input type="hidden" name="kind" value="shipyard">
+								<input type="number" name="quantity" value="1" min="1" aria-label="{{ bp.name }} 数量">
+								<button type="submit" class="btn--primary btn-sm">建造</button>
+							</form>
+						</div>
+					</li>
+				{% endfor %}
+			</ul>
+		</section>
+	{% endif %}
 	<div class="build-grid" data-locked-label="{{ LNG.bd_locked_group }}">
 	{% for ID, Element in elementList %}
 		{% set sub %}<span id="val_{{ ID }}" class="card__owned">{% if Element.available != 0 %} ({{ LNG.bd_available }} {{ pretty_number(Element.available) }}){% endif %}</span>{% endset %}
@@ -109,15 +130,15 @@
 
 		{% set action %}
 			{% if canBuild %}
-				<div class="card__order" data-hangar-order data-element-id="{{ ID }}" data-owned="{{ Element.available }}" data-queued="{{ Element.queued }}" data-max="{{ Element.maxBuildable }}" data-unit-time="{{ Element.elementTime }}" data-cost="{{ Element.costResources|json_encode }}">
+				<form action="{{ kindUrl }}" method="post" data-keep-scroll class="card__order" data-hangar-order data-owned="{{ Element.available }}" data-queued="{{ Element.queued }}" data-max="{{ Element.maxBuildable }}" data-unit-time="{{ Element.elementTime }}" data-cost="{{ Element.costResources|json_encode }}">
 					<span class="control-group">
 						<input type="number" inputmode="numeric" name="fmenge[{{ ID }}]" id="input_{{ ID }}" maxlength="{{ maxlength }}" value="0" min="0" tabindex="{{ null }}" aria-label="{{ LNG.tech[ID] }}">
 						<input type="button" value="{{ LNG.bd_max_ships }}" data-hangar-max title="{{ LNG.bd_max_ships_long }}: {{ pretty_number(Element.maxBuildable) }}">
 					</span>
 					<input class="b colorPositive" type="submit" value="{{ LNG.bd_build_ships }}">
-					<label class="hint hangar-upto"><input type="checkbox" name="orderModeUpto[]" value="{{ ID }}" data-hangar-upto> {{ LNG.hq_upto }}</label>
+					<label class="hint hangar-upto"><input type="checkbox" name="orderMode" value="upto" data-hangar-upto> {{ LNG.hq_upto }}</label>
 					<p class="hint hangar-preview" data-hangar-preview hidden></p>
-				</div>
+				</form>
 			{% else %}
 				{{ b.locked(LNG.bd_build_ships) }}
 			{% endif %}
@@ -137,27 +158,14 @@
 		}) }}
 	{% endfor %}
 	</div>
-	<div class="panel fleet-dock hangar-order-bar" id="hangar-order-bar" hidden>
-		<footer class="panel__foot">
-			<span id="hangar-order-summary" class="hint"></span>
-			<input type="submit" class="btn--primary colorPositive" value="{{ LNG.bd_build_ships }}">
-		</footer>
-	</div>
-	</form>
   {{ tooltip_templates() }}
 	{# data islands in the body: Turbo replaces the body, the head only merges #}
 	{{ data_island('hangar-order-data', {
-		kind: hangarKind,
 		queueTime: queueTimeLeft,
 		umode: umode,
 		names: {901: LNG.tech[901], 902: LNG.tech[902], 903: LNG.tech[903]},
 		preview: LNG.hq_preview,
-		current: LNG.hq_current,
-		texts: {
-			presetName: LNG.hq_preset_name,
-			presetDefault: LNG.hq_preset_default,
-			deletePreset: LNG.hq_delete_preset
-		}
+		current: LNG.hq_current
 	}) }}
 	{% if BuildList %}
 	{{ data_island('shipyard-data', {data: BuildList, bdOperating: LNG.bd_operating, bdAvailable: LNG.bd_available}) }}

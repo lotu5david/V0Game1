@@ -1,0 +1,330 @@
+{% extends 'game/layout.full.html.twig' %}
+{% import '_macros/ui.html.twig' as ui %}
+
+{% block title %}{{ copy.title }}{{ parent() }}{% endblock %}
+{% block pagehead %}{% endblock %}
+
+{% block content %}
+{% set isEditor = tab == 'ship' or tab == 'turret' %}
+{% set editorKind = tab == 'turret' ? 'turret' : 'ship' %}
+<section class="assembly ne-section"{% if isEditor %} data-assembly-editor data-next-name="{{ next_name|e('html_attr') }}"{% endif %}>
+	<header class="assembly__header">
+		<h1 class="assembly__title">{{ copy.title }}</h1>
+		<div class="assembly__chips" aria-label="装配状态">
+			<div class="assembly__chip assembly__chip--soft"><span>{{ soft }}</span><strong>{{ balance }}</strong></div>
+			<div class="assembly__chip assembly__chip--ship"><span>舰船</span><strong>{{ active_ship }} / {{ cap_ship }}</strong></div>
+			<div class="assembly__chip assembly__chip--turret"><span>炮台</span><strong>{{ active_turret }} / {{ cap_turret }}</strong></div>
+		</div>
+	</header>
+	<hr class="assembly__rule">
+	<p class="assembly__caption">{{ copy.caption }}</p>
+
+	<nav class="assembly-tabs" aria-label="装配">
+		<a href="{{ path('game_assembly_show', {tab: 'active'}) }}"{% if tab == 'active' %} aria-current="page"{% endif %}>启用中</a>
+		<a href="{{ path('game_assembly_show', {tab: 'ship', kind: 'ship'}) }}"{% if tab == 'ship' %} aria-current="page"{% endif %}>舰船装配</a>
+		<a href="{{ path('game_assembly_show', {tab: 'turret', kind: 'turret'}) }}"{% if tab == 'turret' %} aria-current="page"{% endif %}>炮台装配</a>
+		<a href="{{ path('game_assembly_show', {tab: 'archive'}) }}"{% if tab == 'archive' %} aria-current="page"{% endif %}>归档</a>
+	</nav>
+
+	{% if flash %}
+		{# msg contract: ok[:action] on success, error[:reason][:中文错误,中文错误] on failure #}
+		{% set flashRaw = flash|trim %}
+		{% set flashError = flashRaw == 'error' or flashRaw starts with 'error:' %}
+		{% set okTexts = {save: '已保存', archive: '已归档', activate: '已启用', rename: '已改名', buy_slot: '已购买额外槽'} %}
+		{% set reasonTexts = {
+			not_found: '找不到这张蓝图',
+			active_full: '启用中蓝图已达上限，请先归档或购买额外槽',
+			name_length: '蓝图名称需为 2–16 个字',
+			name_banned: '蓝图名称包含不可用的词',
+			insufficient: soft ~ '不足，无法购买额外槽',
+			bad_kind: '槽位类型不正确'
+		} %}
+		{% if flashError %}
+			{% set rest = flashRaw == 'error' ? '' : flashRaw|slice(6) %}
+			{% set segs = rest|split(':', 2) %}
+			{% set reason = segs[0]|default('') %}
+			{% set detail = segs[1]|default('')|trim %}
+			{% if detail != '' %}
+				{% set flashText = detail|split(',')|map(e => e|trim)|filter(e => e != '')|join('；') %}
+			{% elseif reasonTexts[reason] is defined %}
+				{% set flashText = reasonTexts[reason] %}
+			{% else %}
+				{% set flashText = '操作失败，请重试' %}
+			{% endif %}
+		{% else %}
+			{% set okAction = flashRaw starts with 'ok:' ? flashRaw|slice(3) : '' %}
+			{% set flashText = okTexts[okAction]|default('操作成功') %}
+		{% endif %}
+		<p class="assembly__flash{% if flashError %} assembly__flash--error{% endif %}" role="status">{{ flashText }}</p>
+	{% endif %}
+
+	{% if not can_open_ships and (tab == 'ship' or tab == 'active') %}
+		<p class="assembly-gate">{{ copy.need_yard }}</p>
+	{% endif %}
+	{% if not can_save and isEditor %}
+		<p class="assembly-gate">{{ copy.need_tech }}</p>
+	{% endif %}
+
+	{% if tab == 'active' %}
+		<div class="assembly-mode__head">
+			<div>
+				<h2>启用中</h2>
+				<p class="assembly-mode__sub">{{ copy.active_sub }}</p>
+			</div>
+			<a class="assembly-btn" href="{{ path('game_assembly_show', {tab: 'ship', kind: 'ship'}) }}">+ 新建蓝图</a>
+		</div>
+
+		<div class="assembly-slot-buy">
+			<form action="{{ path('game_assembly_buy_slot') }}" method="post">
+				<input type="hidden" name="kind" value="ship">
+				<input type="hidden" name="tab" value="active">
+				<button type="submit" class="assembly-btn">购买舰船额外槽（{{ next_ship_price }} {{ soft }}）</button>
+			</form>
+			<form action="{{ path('game_assembly_buy_slot') }}" method="post">
+				<input type="hidden" name="kind" value="turret">
+				<input type="hidden" name="tab" value="active">
+				<button type="submit" class="assembly-btn">购买炮台额外槽（{{ next_turret_price }} {{ soft }}）</button>
+			</form>
+		</div>
+
+		{% if active_blueprints is empty %}
+			<p class="assembly-empty">{{ copy.empty_active }}</p>
+		{% else %}
+			<ul class="assembly-blueprint-grid">
+				{% for bp in active_blueprints %}
+					<li class="assembly-active-card{% if bp.kind == 'turret' %} assembly-active-card--turret{% endif %}">
+						<div class="assembly-active-card__header">
+							<div class="assembly-active-card__mark">{{ bp.kind == 'turret' ? '炮' : '舰' }}</div>
+							<div>
+								<p class="assembly-active-card__name">{{ bp.name }}</p>
+								<p class="assembly-active-card__meta">
+									{{ bp.kind == 'turret' ? '炮台' : '舰船' }}
+									· AP {{ bp.ap_used }}/{{ bp.ap_max }}
+									· {{ bp.design_hash[:8] }}
+								</p>
+								<span class="assembly-active-card__status">启用中</span>
+							</div>
+						</div>
+						<dl class="assembly-active-card__stats">
+							<div><dt>结构</dt><dd>{{ bp.stats.structure|default(bp.factory.structure|default(0)) }}</dd></div>
+							<div><dt>护盾</dt><dd>{{ bp.stats.shield|default(bp.factory.shield|default(0)) }}</dd></div>
+							<div><dt>攻击</dt><dd>{{ bp.stats.attack|default(bp.factory.attack|default(0)) }}</dd></div>
+							<div><dt>速度</dt><dd>{{ bp.kind == 'turret' ? '—' : bp.stats.speed|default(bp.factory.speed|default(0)) }}</dd></div>
+							<div><dt>货舱</dt><dd>{{ bp.kind == 'turret' ? '—' : bp.stats.cargo|default(bp.factory.cargo|default(0)) }}</dd></div>
+							<div><dt>时间</dt><dd>{{ bp.time_1x }} 秒</dd></div>
+							<div><dt>金属</dt><dd>{{ bp.cost.metal|default(0) }}</dd></div>
+							<div><dt>晶体</dt><dd>{{ bp.cost.crystal|default(0) }}</dd></div>
+							<div><dt>重氢</dt><dd>{{ bp.cost.deut|default(0) }}</dd></div>
+							<div><dt>硅尘</dt><dd>{{ bp.cost.silica|default(0) }}</dd></div>
+						</dl>
+						<div class="assembly-active-card__actions">
+							<form action="{{ path('game_assembly_archive') }}" method="post">
+								<input type="hidden" name="id" value="{{ bp.id }}">
+								<input type="hidden" name="kind" value="{{ bp.kind }}">
+								<input type="hidden" name="tab" value="active">
+								<button type="submit" class="assembly-btn">归档</button>
+							</form>
+							<form action="{{ path('game_assembly_rename') }}" method="post">
+								<input type="hidden" name="id" value="{{ bp.id }}">
+								<input type="hidden" name="kind" value="{{ bp.kind }}">
+								<input type="hidden" name="tab" value="active">
+								<input type="text" name="name" value="{{ bp.name }}" maxlength="16" aria-label="蓝图名称">
+								<button type="submit" class="assembly-btn">改名</button>
+							</form>
+						</div>
+					</li>
+				{% endfor %}
+			</ul>
+		{% endif %}
+
+	{% elseif tab == 'archive' %}
+		<div class="assembly-mode__head">
+			<div>
+				<h2>归档</h2>
+				<p class="assembly-mode__sub">{{ copy.archive_sub }}</p>
+			</div>
+		</div>
+		{% if archived_blueprints is empty %}
+			<div class="assembly-archive-empty"><p>{{ copy.empty_archive }}</p></div>
+		{% else %}
+			<ul class="assembly-archive-list">
+				{% for bp in archived_blueprints %}
+					<li class="assembly-archive-row">
+						<div>
+							<div class="assembly-archive-row__name">{{ bp.name }}</div>
+							<div class="assembly-archive-row__meta">
+								{{ bp.kind == 'turret' ? '炮台' : '舰船' }}
+								· AP {{ bp.ap_used }}/{{ bp.ap_max }}
+								· {{ bp.design_hash[:8] }}
+							</div>
+						</div>
+						<div class="assembly-archive-row__actions">
+							<form action="{{ path('game_assembly_activate') }}" method="post">
+								<input type="hidden" name="id" value="{{ bp.id }}">
+								<input type="hidden" name="kind" value="{{ bp.kind }}">
+								<input type="hidden" name="tab" value="archive">
+								<button type="submit" class="assembly-btn assembly-btn--primary">启用</button>
+							</form>
+							<form action="{{ path('game_assembly_rename') }}" method="post">
+								<input type="hidden" name="id" value="{{ bp.id }}">
+								<input type="hidden" name="kind" value="{{ bp.kind }}">
+								<input type="hidden" name="tab" value="archive">
+								<input type="text" name="name" value="{{ bp.name }}" maxlength="16" aria-label="蓝图名称">
+								<button type="submit" class="assembly-btn">改名</button>
+							</form>
+						</div>
+					</li>
+				{% endfor %}
+			</ul>
+		{% endif %}
+
+	{% else %}
+		<div class="assembly-mode__head">
+			<div>
+				<h2>{{ tab == 'turret' ? '炮台装配' : '舰船装配' }}</h2>
+				<p class="assembly-mode__sub">{{ tab == 'turret' ? copy.intro_turret : copy.intro_ship }}</p>
+			</div>
+			<span class="assembly-mode__badge">实时原型</span>
+		</div>
+
+		<form action="{{ path('game_assembly_save') }}" method="post" data-assembly-form>
+			<input type="hidden" name="kind" value="{{ editorKind }}">
+			<input type="hidden" name="tab" value="{{ tab }}">
+			<input type="hidden" name="hull" value="" data-slot-field="hull">
+			<input type="hidden" name="weapon" value="" data-slot-field="weapon">
+			<input type="hidden" name="armor" value="" data-slot-field="armor">
+			{% if tab != 'turret' %}
+				<input type="hidden" name="engine" value="" data-slot-field="engine">
+			{% endif %}
+
+			<div class="assembly-name">
+				<label class="assembly-name__label" for="assembly-name-input">蓝图名称</label>
+				<div class="assembly-name__row">
+					<div class="assembly-name__field">
+						<input
+							id="assembly-name-input"
+							class="assembly-name__input"
+							type="text"
+							name="name"
+							maxlength="16"
+							placeholder="{{ next_name }}"
+							value="{{ next_name }}"
+							data-assembly-name
+							required
+						>
+						<button type="button" class="assembly-name__dice" data-assembly-dice>随机</button>
+					</div>
+					<button type="submit" class="assembly-btn assembly-btn--primary assembly-name__submit"{% if not can_save %} disabled{% endif %}>保存蓝图</button>
+				</div>
+			</div>
+
+			<div class="assembly-preview" data-assembly-preview>
+				<div class="assembly-preview__head">
+					<div>
+						<p class="assembly-preview__title">原型预览</p>
+						<p class="assembly-preview__model" data-preview-model>{{ next_name }}</p>
+					</div>
+					<label class="assembly-preview__toggle">
+						<input type="checkbox" checked data-assembly-factory>
+						<span class="assembly-switch" aria-hidden="true"></span>
+						<span>按当前研究（预测）</span>
+					</label>
+				</div>
+
+				<div class="assembly-preview-section">
+					<h3>战斗概况</h3>
+					<div class="assembly-preview-stats">
+						<div class="assembly-preview-stat assembly-preview-stat--structure"><span>结构</span><strong data-preview-stat="structure">0</strong></div>
+						<div class="assembly-preview-stat assembly-preview-stat--shield"><span>护盾</span><strong data-preview-stat="shield">0</strong></div>
+						<div class="assembly-preview-stat assembly-preview-stat--attack"><span>攻击</span><strong data-preview-stat="attack">0</strong></div>
+						<div class="assembly-preview-stat assembly-preview-stat--speed"><span>速度</span><strong data-preview-stat="speed">0</strong></div>
+					</div>
+				</div>
+				<div class="assembly-preview-section">
+					<h3>平台概况</h3>
+					<div class="assembly-preview-stats">
+						<div class="assembly-preview-stat"><span>货舱</span><strong data-preview-stat="cargo">0</strong></div>
+						<div class="assembly-preview-stat"><span>类型</span><strong>{{ tab == 'turret' ? '炮台' : '舰船' }}</strong></div>
+						<div class="assembly-preview-stat"><span>AP 已用</span><strong data-preview-stat="ap_used">0</strong></div>
+						<div class="assembly-preview-stat"><span>AP 上限</span><strong data-preview-stat="ap_max">0</strong></div>
+					</div>
+				</div>
+				<div class="assembly-preview-section">
+					<h3>建设</h3>
+					<div class="assembly-preview-stats">
+						<div class="assembly-preview-stat"><span>建造时间</span><strong data-preview-stat="time">00:00</strong></div>
+					</div>
+				</div>
+				<div class="assembly-preview-section">
+					<h3>资源成本</h3>
+					<div class="assembly-preview-stats">
+						<div class="assembly-preview-stat"><span>金属</span><strong data-preview-stat="metal">0</strong></div>
+						<div class="assembly-preview-stat"><span>晶体</span><strong data-preview-stat="crystal">0</strong></div>
+						<div class="assembly-preview-stat"><span>重氢</span><strong data-preview-stat="deut">0</strong></div>
+						<div class="assembly-preview-stat"><span>硅尘</span><strong data-preview-stat="silica">0</strong></div>
+					</div>
+				</div>
+				<p class="assembly-preview__warn" data-assembly-ap-warn>已用 AP 超出可用 AP。</p>
+			</div>
+
+			<div class="assembly-systems">
+				<fieldset class="assembly-system">
+					<legend>底板</legend>
+					<p class="assembly-system__hint">选择一块底板。未解锁的底板仅供预览。</p>
+					<div class="assembly-options">
+						{% for hull in hulls %}
+							<label class="assembly-option{% if not hull.unlocked %} assembly-option--locked{% endif %}" data-hull-option>
+								<input
+									type="radio"
+									name="hull_key"
+									value="{{ hull.key }}"
+									{% if hull.key == default_hull_key %} checked{% endif %}
+									data-unlocked="{{ hull.unlocked ? '1' : '0' }}"
+								>
+								<span class="assembly-option__label">{{ hull.name }}</span>
+								{% if not hull.unlocked %}<span class="assembly-option__lock" aria-label="未解锁">🔒</span>{% endif %}
+								<span class="assembly-tooltip">
+									<strong>{{ hull.name }}</strong><br>
+									AP {{ hull.ap }} · 槽 {{ hull.slots.hull }}/{{ hull.slots.weapon }}/{{ hull.slots.armor }}/{{ hull.slots.engine }}<br>
+									结构 {{ hull.structure }} / 护盾 {{ hull.shield }} / 攻击 {{ hull.attack }} / 速度 {{ hull.speed }} / 货舱 {{ hull.cargo }}<br>
+									造价 {{ hull.cost.metal }}/{{ hull.cost.crystal }}/{{ hull.cost.deut }}/{{ hull.cost.silica }} · {{ hull.time_1x }} 秒
+									{% if not hull.unlocked %}<br>未解锁：{{ hull.missing|join('、') }}{% endif %}
+								</span>
+							</label>
+						{% endfor %}
+					</div>
+				</fieldset>
+
+				<fieldset class="assembly-system">
+					<legend>船体部件</legend>
+					<p class="assembly-system__hint">按底板槽位逐个选择。可留空（舰船/炮台至少需要 1 个）。</p>
+					<div data-slot-picks="hull" class="assembly-slot-picks"></div>
+				</fieldset>
+
+				<fieldset class="assembly-system">
+					<legend>武器</legend>
+					<p class="assembly-system__hint">按底板武器槽逐个选择。</p>
+					<div data-slot-picks="weapon" class="assembly-slot-picks"></div>
+				</fieldset>
+
+				<fieldset class="assembly-system">
+					<legend>装甲</legend>
+					<p class="assembly-system__hint">按底板装甲槽逐个选择。</p>
+					<div data-slot-picks="armor" class="assembly-slot-picks"></div>
+				</fieldset>
+
+				{% if tab != 'turret' %}
+				<fieldset class="assembly-system">
+					<legend>引擎</legend>
+					<p class="assembly-system__hint">舰船至少需要 1 个引擎部件。</p>
+					<div data-slot-picks="engine" class="assembly-slot-picks"></div>
+				</fieldset>
+				{% endif %}
+			</div>
+		</form>
+
+		<script type="application/json" id="assembly-catalog-json">{{ catalog_payload|json_encode|raw }}</script>
+		<script src="scripts/game/assembly.js?v={{ asset_version }}" defer></script>
+	{% endif %}
+</section>
+{% endblock %}

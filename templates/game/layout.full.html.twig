@@ -20,7 +20,7 @@
   {% if noobInterface and tutorial %}
     <div class="globalWarning globalWarning--info">
       {{ icon('info') }}
-      <span>{{ LNG.noob_interface }} <a href="{{ path('game_settings_show') }}#tab-general">{{ LNG.lm_options }}</a></span>
+      <span>{{ LNG.noob_interface }}</span>
     </div>
   {% endif %}
   {% if hasRebuildProtection %}
@@ -47,13 +47,13 @@
 
   <main class="content" id="content" tabindex="-1">
     {% if hostileAlert %}
-      <details class="alert" open role="alert" data-alert-key="{{ hostileAlert.planetId }}-{{ hostileAlert.arrival|default(hostileAlert.type) }}-{{ hostileAlert.count|default(1) }}">
+      <details class="alert" open role="alert">
         <summary class="icon-btn alert__close" aria-label="{{ LNG.shell_attack_hide }}" data-tip="{{ LNG.shell_attack_hide }}">{{ icon('x') }}</summary>
         <div class="alert__body">
           {{ icon('triangle-alert') }}
           <p><strong>{{ LNG.shell_attack_title }} {{ hostileAlert.name }}</strong> <span class="mono">[{{ hostileAlert.galaxy }}:{{ hostileAlert.system }}:{{ hostileAlert.planet }}]</span> · {{ LNG.shell_attack_arrives }} <span class="countdown mono" data-time="{{ hostileAlert.remaining }}"></span></p>
           <div class="alert__actions">
-            <a class="alert__btn alert__btn--solid" href="{{ path('game_fleet_table_show', {cp: hostileAlert.planetId}) }}">{{ icon('send') }}{{ LNG.shell_attack_fleet }}</a>
+            <a class="alert__btn alert__btn--solid" href="{{ path('game_fleet_table_show') }}">{{ icon('send') }}{{ LNG.shell_attack_fleet }}</a>
             <a class="alert__btn" href="{{ path('game_overview_show') }}">{{ LNG.shell_attack_details }}</a>
           </div>
         </div>
@@ -65,7 +65,6 @@
   </main>
 
   <aside class="rail" aria-label="{{ LNG.ui_nav_empire|default('Empire') }}">
-    {% include 'game/lyra.panel.html.twig' %}
     {% include 'game/main.rail.html.twig' %}
   </aside>
 

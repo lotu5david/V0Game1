@@ -1,8 +1,11 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
 namespace App\Game\Core;
 
 use App\Game\Enum\PlanetType;
+use App\Game\Core\UniverseRuleset;
 use App\Game\AdvancedStats\AdvancedStatsEnum;
 use App\Game\AdvancedStats\AdvancedStatsHandler;
 
@@ -18,9 +21,9 @@ class ResourcePersistence
     use \App\Game\Core\GameUtilities;
 
     public function __construct(
-        protected \App\Game\Core\Database       $db,
+        protected \App\Game\Core\Database $db,
         protected \App\Game\Core\ConfigRegistry $configs,
-        protected \App\Game\Core\Singleton      $state,
+        protected \App\Game\Core\Singleton $state,
     ) {}
 
     /**
@@ -80,28 +83,44 @@ class ResourcePersistence
             }
         }
 
+        $fieldCurrent = $currentBuildings > 0 ? $currentBuildings : $PLANET['field_current'];
+        if (UniverseRuleset::for((int) $USER['universe'])->hasNewEconomy()) {
+            $turrets = $this->defenseUnitCount((int) $PLANET['id']);
+            if ($turrets < 0) {
+                $turrets = max(0, (int) ($PLANET['field_current'] ?? 0) - $currentBuildings);
+            }
+            $fieldCurrent = $currentBuildings + $turrets;
+        }
+
         return [
-            ':userId'            => $USER['id'],
-            ':planetId'          => $PLANET['id'],
-            ':ecoHash'           => $PLANET['eco_hash'],
-            ':lastUpdateTime'    => $PLANET['last_update'],
-            ':b_building'        => $PLANET['b_building'],
-            ':b_building_id'     => $PLANET['b_building_id'],
-            ':field_current'     => $currentBuildings > 0 ? $currentBuildings : $PLANET['field_current'],
-            ':b_hangar_id'       => $PLANET['b_hangar_id'],
-            ':metal_perhour'     => $PLANET['metal_perhour'],
-            ':crystal_perhour'   => $PLANET['crystal_perhour'],
-            ':deuterium_perhour' => $PLANET['deuterium_perhour'],
-            ':metal_max'         => $PLANET['metal_max'],
-            ':crystal_max'       => $PLANET['crystal_max'],
-            ':deuterium_max'     => $PLANET['deuterium_max'],
-            ':energy_used'       => $PLANET['energy_used'],
-            ':energy'            => $PLANET['energy'],
-            ':b_hangar'          => $PLANET['b_hangar'],
-            ':b_tech'            => $USER['b_tech'],
-            ':b_tech_id'         => $USER['b_tech_id'],
-            ':b_tech_planet'     => $USER['b_tech_planet'],
-            ':b_tech_queue'      => $USER['b_tech_queue'],
+            ':userId'               => $USER['id'],
+            ':planetId'             => $PLANET['id'],
+            ':ecoHash'              => $PLANET['eco_hash'],
+            ':lastUpdateTime'       => $PLANET['last_update'],
+            ':b_building'           => $PLANET['b_building'],
+            ':b_building_id'        => $PLANET['b_building_id'],
+            ':field_current'        => $fieldCurrent,
+            ':blueprint_hangar'     => (int) ($PLANET['blueprint_hangar'] ?? 0),
+            ':b_hangar_id'          => $PLANET['b_hangar_id'],
+            ':metal_perhour'        => $PLANET['metal_perhour'],
+            ':crystal_perhour'      => $PLANET['crystal_perhour'],
+            ':deuterium_perhour'    => $PLANET['deuterium_perhour'],
+            ':silica_perhour'       => $PLANET['silica_perhour'] ?? 0,
+            ':metal_max'            => $PLANET['metal_max'],
+            ':crystal_max'          => $PLANET['crystal_max'],
+            ':deuterium_max'        => $PLANET['deuterium_max'],
+            ':silica_max'           => $PLANET['silica_max'] ?? 0,
+            ':metal_frac'           => $PLANET['metal_frac'] ?? 0,
+            ':crystal_frac'         => $PLANET['crystal_frac'] ?? 0,
+            ':deuterium_frac'       => $PLANET['deuterium_frac'] ?? 0,
+            ':silica_frac'          => $PLANET['silica_frac'] ?? 0,
+            ':energy_used'          => $PLANET['energy_used'],
+            ':energy'               => $PLANET['energy'],
+            ':b_hangar'             => $PLANET['b_hangar'],
+            ':b_tech'               => $USER['b_tech'],
+            ':b_tech_id'            => $USER['b_tech_id'],
+            ':b_tech_planet'        => $USER['b_tech_planet'],
+            ':b_tech_queue'         => $USER['b_tech_queue'],
         ];
     }
 
@@ -120,12 +139,7 @@ class ResourcePersistence
     {
         $elements = $this->elements();
 
-        $out = [
-            'columns'       => [],
-            'statsBuild'    => [],
-            'statsRepaired' => [],
-            'statsFirst'    => [],
-        ];
+        $out = ['columns' => [], 'statsBuild' => [], 'statsRepaired' => [], 'statsFirst' => []];
 
         if (!empty($builded)) {
             foreach ($builded as $Element => $Count) {
@@ -240,13 +254,20 @@ class ResourcePersistence
 		p.b_building = :b_building,
 		p.b_building_id = :b_building_id,
 		p.field_current = :field_current,
+		p.blueprint_hangar = :blueprint_hangar,
 		p.b_hangar_id = :b_hangar_id,
 		p.metal_perhour = :metal_perhour,
 		p.crystal_perhour = :crystal_perhour,
 		p.deuterium_perhour = :deuterium_perhour,
+		p.silica_perhour = :silica_perhour,
 		p.metal_max = :metal_max,
 		p.crystal_max = :crystal_max,
 		p.deuterium_max = :deuterium_max,
+		p.silica_max = :silica_max,
+		p.metal_frac = :metal_frac,
+		p.crystal_frac = :crystal_frac,
+		p.deuterium_frac = :deuterium_frac,
+		p.silica_frac = :silica_frac,
 		p.energy_used = :energy_used,
 		p.energy = :energy,
 		p.b_hangar = :b_hangar,
@@ -264,7 +285,7 @@ class ResourcePersistence
     public function saveLowEnergySince(int $planetId, int $since): void
     {
         $this->db->update('UPDATE %%PLANETS%% SET low_energy_since = :since WHERE id = :planetId;', [
-            ':since'    => $since,
+            ':since' => $since,
             ':planetId' => $planetId,
         ]);
     }
@@ -341,15 +362,25 @@ class ResourcePersistence
     public function saveResources(array $PLANET)
     {
         $params = [
-            ':planetId'  => $PLANET['id'],
-            ':metal'     => $PLANET['metal'],
-            ':crystal'   => $PLANET['crystal'],
-            ':deuterium' => $PLANET['deuterium'],
+            ':planetId'             => $PLANET['id'],
+            ':metal'                => $PLANET['metal'],
+            ':crystal'              => $PLANET['crystal'],
+            ':deuterium'            => $PLANET['deuterium'],
+            ':silica'               => $PLANET['silica'] ?? 0,
+            ':metal_frac'           => $PLANET['metal_frac'] ?? 0,
+            ':crystal_frac'         => $PLANET['crystal_frac'] ?? 0,
+            ':deuterium_frac'       => $PLANET['deuterium_frac'] ?? 0,
+            ':silica_frac'          => $PLANET['silica_frac'] ?? 0,
         ];
         $sql = 'UPDATE %%PLANETS%% SET
 		metal = :metal,
 		crystal = :crystal,
-		deuterium = :deuterium
+		deuterium = :deuterium,
+		silica = :silica,
+		metal_frac = :metal_frac,
+		crystal_frac = :crystal_frac,
+		deuterium_frac = :deuterium_frac,
+		silica_frac = :silica_frac
 		WHERE id = :planetId;';
 
         $this->db->update($sql, $params);
@@ -388,10 +419,10 @@ class ResourcePersistence
     public function saveBuilingQueue(array $PLANET)
     {
         $params = [
-            ':planetId'      => $PLANET['id'],
-            ':b_building'    => $PLANET['b_building'],
-            ':b_building_id' => $PLANET['b_building_id'],
-            ':watch_id'      => $PLANET['watch_id'],
+            ':planetId'             => $PLANET['id'],
+            ':b_building'           => $PLANET['b_building'],
+            ':b_building_id'        => $PLANET['b_building_id'],
+            ':watch_id'             => $PLANET['watch_id'],
         ];
         $sql = 'UPDATE %%PLANETS%% SET
         b_building = :b_building,
@@ -410,15 +441,35 @@ class ResourcePersistence
     public function saveShipyardQueue(array $PLANET)
     {
         $params = [
-            ':planetId'    => $PLANET['id'],
-            ':b_hangar_id' => $PLANET['b_hangar_id'],
-            ':b_hangar'    => $PLANET['b_hangar'],
+            ':planetId'             => $PLANET['id'],
+            ':b_hangar_id'          => $PLANET['b_hangar_id'],
+            ':b_hangar'             => $PLANET['b_hangar'],
+            ':blueprint_hangar'     => (int) ($PLANET['blueprint_hangar'] ?? 0),
         ];
         $sql = 'UPDATE %%PLANETS%% SET
         b_hangar_id = :b_hangar_id,
-		b_hangar = :b_hangar
+		b_hangar = :b_hangar,
+		blueprint_hangar = :blueprint_hangar
 		WHERE id = :planetId;';
 
         $this->db->update($sql, $params);
+    }
+
+    /**
+     * Completed turrets occupy 1 field each. Returns -1 when the instance table
+     * cannot be queried, so callers can fall back to in-memory field_current.
+     */
+    private function defenseUnitCount(int $planetId): int
+    {
+        try {
+            $row = $this->db->selectSingle(
+                'SELECT COUNT(*) AS n FROM %%DEFENSE_UNITS%% WHERE planet_id = :id;',
+                [':id' => $planetId],
+            );
+        } catch (\Throwable) {
+            return -1;
+        }
+
+        return (int) ($row['n'] ?? 0);
     }
 }

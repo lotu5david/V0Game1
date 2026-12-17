@@ -28,11 +28,18 @@ final readonly class ProductionResult
         public int|float $metalDelta,
         public int|float $crystalDelta,
         public int|float $deuteriumDelta,
-        public float     $metal,
-        public float     $crystal,
-        public float     $deuterium,
-        public float     $energy,
-        public float     $energyUsed,
+        public float $metal,
+        public float $crystal,
+        public float $deuterium,
+        public float $energy,
+        public float $energyUsed,
+        public int|float $silicaDelta = 0,
+        public float $silica = 0.0,
+        public float $metalFrac = 0.0,
+        public float $crystalFrac = 0.0,
+        public float $deuteriumFrac = 0.0,
+        public float $silicaFrac = 0.0,
+        public bool $fusionCollapsed = false,
     ) {}
 
     /**
@@ -43,10 +50,11 @@ final readonly class ProductionResult
     public function delta(int $resourceId): int|float
     {
         return match ($resourceId) {
-            RESOURCE_METAL   => $this->metalDelta,
+            RESOURCE_METAL => $this->metalDelta,
             RESOURCE_CRYSTAL => $this->crystalDelta,
-            RESOURCE_DEUT    => $this->deuteriumDelta,
-            default          => 0,
+            RESOURCE_DEUT => $this->deuteriumDelta,
+            RESOURCE_SILICA => $this->silicaDelta,
+            default => 0,
         };
     }
 
@@ -58,10 +66,11 @@ final readonly class ProductionResult
     public function stock(int $resourceId): float
     {
         return match ($resourceId) {
-            RESOURCE_METAL   => $this->metal,
+            RESOURCE_METAL => $this->metal,
             RESOURCE_CRYSTAL => $this->crystal,
-            RESOURCE_DEUT    => $this->deuterium,
-            default          => 0.0,
+            RESOURCE_DEUT => $this->deuterium,
+            RESOURCE_SILICA => $this->silica,
+            default => 0.0,
         };
     }
 }

@@ -1,5 +1,7 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
 /**
  *  2Moons
  *   by Jan-Otto Kröpke 2009-2016
@@ -21,7 +23,7 @@ use App\Game\Enum\MessageType;
 use App\Game\AdvancedStats\AdvancedStatsEnum;
 
 /**
- * Mission "recycle" (8): collects the debris field (metal, crystal) at the target coordinates with recyclers.
+ * Mission "recycle" (8): collects the debris field (metal, crystal, and silica in new economy) at the target coordinates with recyclers.
  */
 class MissionCaseRecycling extends MissionFunctions implements MissionInterface
 {
@@ -41,9 +43,16 @@ class MissionCaseRecycling extends MissionFunctions implements MissionInterface
      */
     public function TargetEvent()
     {
-        $debrisIDs = [RESOURCE_METAL, RESOURCE_CRYSTAL];
+        $newEco = \App\Game\Core\UniverseRuleset::for((int) ($this->_fleet['universe'] ?? 0))->hasNewEconomy();
+        $debrisIDs = $newEco
+            ? [RESOURCE_METAL, RESOURCE_CRYSTAL, RESOURCE_SILICA]
+            : [RESOURCE_METAL, RESOURCE_CRYSTAL];
         $collectedGoods = [RESOURCE_METAL => 0, RESOURCE_CRYSTAL => 0];
         $remainingGoods = [RESOURCE_METAL => 0, RESOURCE_CRYSTAL => 0];
+        if ($newEco) {
+            $collectedGoods[RESOURCE_SILICA] = 0;
+            $remainingGoods[RESOURCE_SILICA] = 0;
+        }
 
         $targetData = $this->lockDebrisField('PLANETS', $this->_fleet['end_id'], $debrisIDs);
 

@@ -5,25 +5,7 @@
 {% block title %}{{ LNG.lm_options }}{{ parent() }}{% endblock %}
 {% block pagehead %}{{ ui.page_head(LNG.lm_options, 'settings') }}{% endblock %}
 {% block content %}
-	{% if settingsNotice|default(null) %}
-	<div class="panel panel__body" role="status">{{ icon('check') }} {{ settingsNotice }}</div>
-	{% endif %}
-	{% if inVacation|default(false) %}
-	<section class="panel" role="status">
-		{{ ui.panel_head(LNG.op_vacation_mode_active_message, vacationUntil) }}
-		<div class="panel__body"><p class="hint">{% if canVacationDisbaled %}{{ LNG.notif_vac_ended }}{% else %}{{ LNG.notif_vac_remaining|format(vacationRemaining)|raw }}{% endif %} {{ LNG.notif_vac_min|format(vacationMinTime)|raw }}</p></div>
-		<div class="panel__body toolbar">
-			<form action="{{ path('game_settings_toggle_vacation') }}" method="post" class="control-group">
-				<input name="vacation" type="submit" value="{{ LNG.op_end_vacation_mode }}" {% if not canVacationDisbaled %}disabled{% endif %}> <img src="./styles/resource/images/admin/i.webp" width="16" height="16" alt="" class="tooltip" data-tooltip-content="{{ LNG.op_activate_vacation_mode_descrip }}">
-			</form>
-		</div>
-	</section>
-	{% endif %}
-	{% if lyraOn and lyraSettings is defined %}{% set lyraBits = {} %}{% for group in lyraSettings.groups %}{% for cat in group %}{% set lyraBits = lyraBits|merge({(cat.key): cat.bit}) %}{% endfor %}{% endfor %}<script type="application/json" id="lyra-presets">{{ {presets: lyraSettings.presets, bits: lyraBits}|json_script }}</script>{% endif %}
 	<div class="tabs settings-tabs stack" data-tabs="settings">
-	<div class="toolbar settings-search">
-		<input type="search" id="settings-filter" class="settings-filter" placeholder="{{ LNG.sh_search|default('Search') }}…" aria-label="{{ LNG.sh_search|default('Search') }}">
-	</div>
 	<div class="tabs__list segmented" role="tablist" aria-label="{{ LNG.lm_options|e('html_attr') }}">
 		<button type="button" class="tabs__tab" role="tab" id="settings-tab-account" data-tab="account" aria-controls="settings-panel-account" aria-selected="true" tabindex="0">{{ LNG.op_user_data }}</button>
 		<button type="button" class="tabs__tab" role="tab" id="settings-tab-general" data-tab="general" aria-controls="settings-panel-general" aria-selected="false" tabindex="-1">{{ LNG.op_general_settings }}</button>
@@ -71,7 +53,7 @@
 		</tbody>
 	</table>
 	</section>
-	<section class="panel panel--flush tabs__panel" role="tabpanel" id="settings-panel-general" aria-labelledby="settings-tab-general" data-tab="general" tabindex="0"{% if lyraOn and lyraSettings is defined %} data-lazy-script="./scripts/game/lyra-settings.js?v={{ asset_version }}"{% endif %} hidden>
+	<section class="panel panel--flush tabs__panel" role="tabpanel" id="settings-panel-general" aria-labelledby="settings-tab-general" data-tab="general" tabindex="0" hidden>
 	{{ ui.panel_head(LNG.op_general_settings) }}
 	<table class="form-table">
 		<tbody>
@@ -155,47 +137,6 @@
 					<td><label for="set_colonyWarn">{{ LNG.colonyWarn }}</label></td>
 					<td><input id="set_colonyWarn" name="colonyWarn" type="checkbox" value="1" {% if colonyWarn == 1 %}checked="checked" {% endif %}></td>
 				</tr>
-				{% if lyraOn and lyraSettings is defined %}
-				<tr>
-					<th colspan="2">LYRA</th>
-				</tr>
-				<tr>
-					<td><label for="set_lyraPreset">{{ LNG.lyra_ui_preset_label }}</label></td>
-					<td>
-						<input type="hidden" name="lyraForm" value="1">
-						<select id="set_lyraPreset" name="lyraPreset" data-lyra-preset>
-							{% for name in ['off', 'informative', 'balanced', 'chatty', 'everything', 'custom'] %}
-								<option value="{{ name }}"{% if lyraSettings.preset == name %} selected{% endif %}>{{ LNG['lyra_ui_preset_' ~ name] }}</option>
-							{% endfor %}
-						</select>
-					</td>
-				</tr>
-				{% for group in ['info', 'chatter'] %}
-				<tr>
-					<td>{{ LNG['lyra_ui_group_' ~ group] }}</td>
-					<td>
-						<div class="lyra-cats">
-							{% for cat in lyraSettings.groups[group] %}
-								<label class="lyra-cat" for="set_lyraCat_{{ cat.key }}">
-									<input id="set_lyraCat_{{ cat.key }}" name="lyraCat[]" type="checkbox" value="{{ cat.key }}" data-lyra-cat{% if cat.checked %} checked{% endif %}>
-									<span><strong>{{ LNG['lyra_ui_cat_' ~ cat.key] }}</strong> <small class="muted">{{ LNG['lyra_ui_cat_' ~ cat.key ~ '_help'] }}</small></span>
-								</label>
-							{% endfor %}
-						</div>
-					</td>
-				</tr>
-				{% endfor %}
-				<tr>
-					<td><label for="set_lyraGap">{{ LNG.lyra_ui_gap_label }}</label><br><small>{{ LNG.lyra_ui_gap_help }}</small></td>
-					<td>
-						<select id="set_lyraGap" name="lyraGap">
-							{% for minutes in lyraSettings.gaps %}
-								<option value="{{ minutes }}"{% if lyraSettings.gap == minutes %} selected{% endif %}>{{ LNG.lyra_ui_minutes|replace({'%1$s': minutes}) }}</option>
-							{% endfor %}
-						</select>
-					</td>
-				</tr>
-				{% endif %}
 				<tr>
 					<td><label for="set_messagesPerPage">{{ LNG.messagesPerPage }}</label></td>
 					<td><input id="set_messagesPerPage" name="messagesPerPage" value="{{ messagesPerPage }}" type="number" inputmode="numeric" min="3" max="50"></td>
@@ -288,9 +229,6 @@
 	</section>
 	<section class="panel panel--flush tabs__panel" role="tabpanel" id="settings-panel-colors" aria-labelledby="settings-tab-colors" data-tab="colors" tabindex="0" hidden>
 	{{ ui.panel_head(LNG.own_colors) }}
-	<div class="panel__body toolbar">
-		<button type="button" class="btn-sm" data-action="reset-all-colors">{{ LNG['nt_reset'] }} ({{ LNG.own_colors }})</button>
-	</div>
 	<table class="form-table">
 		<tbody>
 				<tr class="custom-colors-options-1">
@@ -669,7 +607,7 @@
 		</tbody>
 	</table>
 	</section>
-	<section class="panel panel--flush tabs__panel" role="tabpanel" id="settings-panel-notify" aria-labelledby="settings-tab-notify" data-tab="notify" data-lazy-script="./scripts/app/push.js?v={{ asset_version }}" tabindex="0" hidden>
+	<section class="panel panel--flush tabs__panel" role="tabpanel" id="settings-panel-notify" aria-labelledby="settings-tab-notify" data-tab="notify" tabindex="0" hidden>
 	{{ ui.panel_head(LNG.notif_section) }}
 	<table class="form-table">
 		<tbody>
@@ -703,7 +641,7 @@
 				<tr>
 					<th colspan="2">{{ LNG.notif_events }}</th>
 				</tr>
-{% for field, label in {notifyAttack: 'notif_pref_attack', notifySpy: 'notif_pref_spy', notifyFleetReturn: 'notif_pref_fleet_return', notifyQueueBuild: 'notif_pref_queue_build', notifyQueueResearch: 'notif_pref_queue_research', notifyQueueShipyard: 'notif_pref_queue_shipyard', notifyFarmAwake: 'notif_pref_farm_awake', notifyPM: 'notif_pref_pm', notifyCircular: 'notif_pref_circular', notifyAcsInvite: 'notif_pref_acs_invite'} %}
+{% for field, label in {notifyAttack: 'notif_pref_attack', notifySpy: 'notif_pref_spy', notifyFleetReturn: 'notif_pref_fleet_return', notifyQueueBuild: 'notif_pref_queue_build', notifyQueueResearch: 'notif_pref_queue_research', notifyQueueShipyard: 'notif_pref_queue_shipyard', notifyFarmAwake: 'notif_pref_farm_awake'} %}
 				<tr>
 					<td><label for="set_{{ field }}">{{ LNG[label] }}</label></td>
 					<td><input id="set_{{ field }}" name="{{ field }}" type="checkbox" value="1" {% if notify[field] == 1 %}checked="checked" {% endif %}></td>
@@ -721,17 +659,10 @@
 	<section class="panel tabs__panel" role="tabpanel" id="settings-panel-danger" aria-labelledby="settings-tab-danger" data-tab="danger" tabindex="0" hidden>
 	{{ ui.panel_head(LNG.op_vacation_delete_mode) }}
 	<div class="panel__body toolbar danger-zone" id="danger">
-		{% if inVacation|default(false) %}
-		<p class="hint">{% if canVacationDisbaled %}{{ LNG.notif_vac_ended }}{% else %}{{ LNG.notif_vac_remaining|format(vacationRemaining)|raw }}{% endif %} {{ LNG.notif_vac_min|format(vacationMinTime)|raw }}</p>
-		<form action="{{ path('game_settings_toggle_vacation') }}" method="post" class="control-group">
-			<input name="vacation" type="submit" value="{{ LNG.op_end_vacation_mode }}" {% if not canVacationDisbaled %}disabled{% endif %}> <img src="./styles/resource/images/admin/i.webp" width="16" height="16" alt="" class="inline tooltip" data-tooltip-content="{{ LNG.op_activate_vacation_mode_descrip }}">
-		</form>
-		{% else %}
 		<p class="hint">{{ LNG.notif_vac_min|format(vacationMinTime)|raw }} {{ LNG.notif_vac_earliest|format(vacationEarliestEnd)|raw }}</p>
 		<form action="{{ path('game_settings_toggle_vacation') }}" method="post" class="control-group">
 			<input name="vacation" type="submit" class="btn--danger" value="{{ LNG.op_activate_vacation_mode }}" data-confirm="{{ LNG.op_activate_vacation_mode_confirm|e('html_attr') }}"> <img src="./styles/resource/images/admin/i.webp" width="16" height="16" alt="" class="inline tooltip" data-tooltip-content="{{ LNG.op_activate_vacation_mode_descrip }}">
 		</form>
-		{% endif %}
 		<form action="{{ path('game_settings_toggle_delete') }}" method="post" class="control-group">
 			<input name="delete" type="submit" class="btn--danger" value="{% if delete %}{{ LNG.op_stop_dlte_account }}{% else %}{{ LNG.op_dlte_account }}{% endif %}"{% if not delete %} data-confirm-danger data-confirm="{{ LNG.op_dlte_account_confirm|e('html_attr') }}"{% endif %} > <img src="./styles/resource/images/admin/i.webp" width="16" height="16" alt="" class="inline tooltip" data-tooltip-content="{{ LNG.op_dlte_account_descrip }}">
 		</form>
@@ -742,4 +673,5 @@
 {% endblock %}
 {% block script %}{{ parent() }}
 <script type="module" src="./scripts/app/tabs.js?v={{ asset_version }}"></script>
+<script type="module" src="./scripts/app/push.js?v={{ asset_version }}"></script>
 {% endblock %}

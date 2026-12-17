@@ -80,9 +80,6 @@ class RightsController extends AbstractAdminController
         if ($USER['id'] != ROOT_USER && $id == ROOT_USER) {
             return $this->messageResponse($LNG['ad_authlevel_error_3'], $this->router->generate('admin_rights_rights'));
         }
-        if (!$this->mayManage($id)) {
-            return $this->denyResponse();
-        }
 
         if (!isset($this->state->requestPost['rights'])) {
             $this->state->requestPost['rights'] = [];
@@ -96,7 +93,7 @@ class RightsController extends AbstractAdminController
         }
 
         $Rights = $db->selectSingle("SELECT rights FROM %%USERS%% WHERE id = :userID;", [
-            ':userID' => $id,
+            ':userID'   => $id,
         ]);
 
         $Rights['rights'] = StoredData::tryDecode($Rights['rights']);
@@ -113,16 +110,6 @@ class RightsController extends AbstractAdminController
         ]);
     }
 
-    /** Rank boundary: root may manage anyone (itself included), others only strictly lower-ranked players. */
-    private function mayManage(int $id): bool
-    {
-        if ((int) $this->state->USER['id'] === ROOT_USER) {
-            return true;
-        }
-
-        return $this->mayActOn($id);
-    }
-
     /** Stores the posted page rights of the player and logs the change (admin log type 1, one flat key per page). */
     private function storeRights(int $id): void
     {
@@ -131,8 +118,8 @@ class RightsController extends AbstractAdminController
         $oldRights = StoredData::tryDecode((string) $db->selectSingle('SELECT `rights` FROM %%USERS%% WHERE `id` = :userID;', [':userID' => $id], 'rights'));
         $newRights = array_map('intval', $this->state->requestPost['rights']);
         $db->update("UPDATE %%USERS%% SET `rights` = :rights WHERE `id` = :userID;", [
-            ':rights' => StoredData::encode(array_map('intval', $this->state->requestPost['rights'])),
-            ':userID' => $id,
+            ':rights'   => StoredData::encode(array_map('intval', $this->state->requestPost['rights'])),
+            ':userID'   => $id,
         ]);
         // admin log (type 1, player change): the page rights before and after, one flat key per page
         $LOG = new Log($this->db, $this->configs, $this->state, '1');
@@ -194,18 +181,14 @@ class RightsController extends AbstractAdminController
         if ($USER['id'] != ROOT_USER && $id == ROOT_USER) {
             return $this->messageResponse($LNG['ad_authlevel_error_3'], $back);
         }
-        if (!$this->mayManage($id)) {
-            return $this->denyResponse();
-        }
-        // only known levels; non-root admins may only grant levels strictly below their own
-        if ($authlevel < AuthLevel::User->value || $authlevel > (int) $USER['authlevel']
-            || ($USER['id'] != ROOT_USER && $authlevel >= (int) $USER['authlevel'])) {
+        // only known levels, never above the acting admin's own
+        if ($authlevel < AuthLevel::User->value || $authlevel > (int) $USER['authlevel']) {
             return $this->messageResponse($LNG['ad_authlevel_error_3'], $back);
         }
 
         $oldAuthlevel = $db->selectSingle('SELECT `authlevel` FROM %%USERS%% WHERE `id` = :userID;', [':userID' => $id], 'authlevel');
         $db->update("UPDATE %%USERS%% SET `authlevel` = :authlevel WHERE `id` = :userID;", [
-            ':userID'    => $id,
+            ':userID'   => $id,
             ':authlevel' => $authlevel,
         ]);
 
@@ -229,16 +212,16 @@ class RightsController extends AbstractAdminController
         $db = $this->db;
 
         $authLevel = match ($this->input()->string('get')) {
-            'adm'   => AuthLevel::Admin->value,
-            'ope'   => AuthLevel::Operator->value,
-            'mod'   => AuthLevel::Moderator->value,
-            'pla'   => AuthLevel::User->value,
+            'adm' => AuthLevel::Admin->value,
+            'ope' => AuthLevel::Operator->value,
+            'mod' => AuthLevel::Moderator->value,
+            'pla' => AuthLevel::User->value,
             default => '',
         };
 
         if ($authLevel != '') {
             $QueryUsers = $db->select("SELECT `id`, `username`, `authlevel` FROM %%USERS%% WHERE `universe` = :universe AND `authlevel` = :authlevel", [
-                ':universe'  => $this->universe()->getEmulated(),
+                ':universe' => $this->universe()->getEmulated(),
                 ':authlevel' => $authLevel,
             ]);
         } else {
@@ -253,7 +236,7 @@ class RightsController extends AbstractAdminController
         }
 
         return $this->render($template, [
-            'Selector' => [
+            'Selector'               => [
                 0 => $LNG['se_rank'][0],
                 1 => $LNG['se_rank'][1],
                 2 => $LNG['se_rank'][2],

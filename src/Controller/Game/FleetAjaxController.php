@@ -1,5 +1,7 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
 /**
  *  2Moons
  *   by Jan-Otto Kröpke 2009-2016
@@ -24,6 +26,9 @@ use Symfony\Component\HttpFoundation\Response;
 use Exception;
 use App\Game\AdvancedStats\AdvancedStatsHandler;
 use App\Game\AdvancedStats\AdvancedStatsEnum;
+use App\Game\Assembly\DatabaseUnitInventory;
+use App\Game\Assembly\FleetSnapshotMath;
+use App\Game\Core\UniverseRuleset;
 
 /** Fleet shortcuts from the galaxy view (XHR): spy probes, recyclers and missiles, answered as JSON codes. */
 class FleetAjaxController extends AbstractGameController
@@ -80,13 +85,10 @@ class FleetAjaxController extends AbstractGameController
         return new Response();
     }
 
-    /** Locks the user and the current planet row and refreshes both copies (vacation mode, ships, fuel) from the locked rows. */
+    /** Locks the user and the current planet row and refreshes the planet copy (ships, fuel) from the locked row. */
     private function lockPlayerAndPlanet(): void
     {
-        $user = $this->db->selectSingle('SELECT * FROM %%USERS%% WHERE `id` = :userId FOR UPDATE;', [':userId' => $this->state->USER['id']]);
-        if (!empty($user)) {
-            $this->state->USER = array_merge($this->state->USER, $user);
-        }
+        $this->db->selectSingle('SELECT `id` FROM %%USERS%% WHERE `id` = :userId FOR UPDATE;', [':userId' => $this->state->USER['id']]);
         $planet = $this->db->selectSingle('SELECT * FROM %%PLANETS%% WHERE `id` = :planetId FOR UPDATE;', [':planetId' => $this->state->PLANET['id']]);
         if (!empty($planet)) {
             $this->state->PLANET = array_merge($this->state->PLANET, $planet);
@@ -167,9 +169,23 @@ class FleetAjaxController extends AbstractGameController
             [$this->state->PLANET['galaxy'], $this->state->PLANET['system'], $this->state->PLANET['planet']],
             [$targetData['galaxy'], $targetData['system'], $targetData['planet']],
         );
+        if (UniverseRuleset::for((int) ($this->state->USER['universe'] ?? 0))->hasNewEconomy()) {
+            $units = $this->takenNewEconomyUnits($fleetArray);
+            $SpeedAllMin = FleetSnapshotMath::fleetSpeed($units);
+            $Duration = $this->fleetFunctions()->getMissionDuration(Mission::Missile->value, $SpeedAllMin, $Distance, $SpeedFactor, $this->state->USER);
+            $honor = method_exists($this, 'honorPoints') ? (float) $this->honorPoints()->calculate_honorpoints_boost($this->state->USER['id']) : 1.0;
+            $relic = 1.0;
+            if (method_exists($this, 'relicBonus')) {
+                $relic = (float) $this->relicBonus()->reductionFactor((int) $this->state->USER['id'], (int) $this->state->USER['universe'], (int) $this->state->PLANET['id'], \App\Game\Engagement\Relics\RelicCatalog::FUEL);
+            }
+            $consumption = FleetSnapshotMath::fleetConsumption($units, (int) $Duration, (int) $Distance, $SpeedFactor, $honor, $relic);
+            $room = FleetSnapshotMath::capacity($units);
+        } else {
         $SpeedAllMin = $this->fleetFunctions()->getFleetMaxSpeed($fleetArray, $this->state->USER);
         $Duration = $this->fleetFunctions()->getMissionDuration(Mission::Missile->value, $SpeedAllMin, $Distance, $SpeedFactor, $this->state->USER);
         $consumption = $this->fleetFunctions()->getFleetConsumption($fleetArray, $Duration, $Distance, $this->state->USER, $SpeedFactor, (int) $this->state->PLANET['id']);
+        $room = $this->fleetFunctions()->getFleetRoom($fleetArray);
+        }
 
         $UserDeuterium = $this->state->PLANET['deuterium'] - $consumption;
 
@@ -177,7 +193,7 @@ class FleetAjaxController extends AbstractGameController
             $this->sendData(613, $LNG['fa_not_enough_fuel']);
         }
 
-        if ($consumption > $this->fleetFunctions()->getFleetRoom($fleetArray)) {
+        if ($consumption > $room) {
             $this->sendData(613, $LNG['fa_no_fleetroom']);
         }
 
@@ -245,6 +261,10 @@ class FleetAjaxController extends AbstractGameController
      */
     private function probeFleet(): array
     {
+        if (UniverseRuleset::for((int) ($this->state->USER['universe'] ?? 0))->hasNewEconomy()) {
+            // No dedicated spy-probe hull is in the P1 catalog; do not map another hull to official 210.
+            $this->sendData(611, $this->state->LNG['fa_no_spios']);
+        }
         $e = $this->elements();
         $ships = min($this->state->USER['spio_anz'], $this->state->PLANET[$e->column(SHIP_PROBE)]);
 
@@ -301,6 +321,27 @@ class FleetAjaxController extends AbstractGameController
             $totalDebris = 1;
         }
 
+        if (UniverseRuleset::for((int) ($this->state->USER['universe'] ?? 0))->hasNewEconomy()) {
+            $parked = (new DatabaseUnitInventory($this->db))->listParkedOnPlanet((int) $this->state->PLANET['id']);
+            $recyclers = [];
+            foreach ($parked as $unit) {
+                if (($unit['hull_key'] ?? '') === FleetSnapshotMath::HULL_RECYCLER) {
+                    $recyclers[] = $unit;
+                }
+            }
+            $need = 0;
+            $left = $totalDebris;
+            foreach ($recyclers as $unit) {
+                $need++;
+                $left -= FleetSnapshotMath::cargoOf($unit);
+                if ($left <= 0) {
+                    break;
+                }
+            }
+            $this->returnData['ships'][FleetSnapshotMath::HULL_RECYCLER] = max(0, count($recyclers) - $need);
+            return $need > 0 ? [FleetSnapshotMath::HULL_RECYCLER => $need] : [];
+        }
+
         $fleetArray = [];
 
         foreach ($e->shipTypeIds(SHIP_TYPE_RECYCLER) as $elementID) {
@@ -329,7 +370,7 @@ class FleetAjaxController extends AbstractGameController
 
         try {
             $this->state->USER += $db->selectSingle($sql, [
-                ':userId'   => $this->state->USER['id'],
+                ':userId' => $this->state->USER['id'],
                 ':statType' => 1,
             ]) ?: ['total_points' => 0];
         } catch (Exception $exception) {
@@ -424,8 +465,8 @@ class FleetAjaxController extends AbstractGameController
     private function markSenderOutlaw(): void
     {
         $this->db->update('UPDATE %%USERS%% SET outlaw_time = :outlawTime WHERE id = :userId;', [
-            ':outlawTime' => $this->state->runtime->timestamp,
-            ':userId'     => $this->state->USER['id'],
+            ':outlawTime'   => $this->state->runtime->timestamp,
+            ':userId'       => $this->state->USER['id'],
         ]);
         (new AdvancedStatsHandler($this->db, $this->configs, $this->state))->increment($this->state->USER['id'], AdvancedStatsEnum::OUTLAW_ACTIVATIONS);
     }
@@ -441,7 +482,7 @@ class FleetAjaxController extends AbstractGameController
     private function sendShortcutFleet(array $fleetArray, mixed $targetMission, mixed $planetID, array $targetData, array $fleetResource, array $times, mixed $consumption): void
     {
         [$fleetStartTime, $fleetStayTime, $fleetEndTime] = $times;
-        $this->fleetFunctions()->sendFleet(
+        $fleetId = $this->fleetFunctions()->sendFleet(
             $fleetArray,
             $targetMission,
             $this->state->USER['id'],
@@ -465,6 +506,10 @@ class FleetAjaxController extends AbstractGameController
             0,
             $consumption,
         );
+        if (UniverseRuleset::for((int) ($this->state->USER['universe'] ?? 0))->hasNewEconomy()) {
+            $this->attachNewEconomyFleet((int) $fleetId, $fleetArray);
+        }
+
     }
 
     /**
@@ -522,7 +567,9 @@ class FleetAjaxController extends AbstractGameController
             '%s %d %s %s %d:%d:%d ...',
             $LNG['fa_sending'],
             (int) floor(array_sum($fleetArray)),
-            $LNG['tech'][$shipID[0]],
+            (UniverseRuleset::for((int) ($this->state->USER['universe'] ?? 0))->hasNewEconomy()
+                ? (new \App\Game\Assembly\BlueprintCombatMapper())->displayName((string) $shipID[0])
+                : $LNG['tech'][$shipID[0]]),
             $LNG['gl_to'],
             (int) $targetData['galaxy'],
             (int) $targetData['system'],
@@ -544,13 +591,7 @@ class FleetAjaxController extends AbstractGameController
             if ($npc !== null) {
                 $fits = $npc['npc_kind'] === NpcTargets::KIND_DERELICT ? $mission == Mission::PiratebaseRecycling->value : $mission == Mission::PiratebaseSpy->value;
 
-                return $fits ? [
-                    'id_owner'    => 0,
-                    'galaxy'      => $npc['galaxy'],
-                    'system'      => $npc['system'],
-                    'planet'      => $npc['planet'],
-                    'planet_type' => $npc['planet_type'],
-                ] : [];
+                return $fits ? ['id_owner' => 0, 'galaxy' => $npc['galaxy'], 'system' => $npc['system'], 'planet' => $npc['planet'], 'planet_type' => $npc['planet_type']] : [];
             }
             $config = $this->configs->get();
             $planet = $config->max_planets + 3;
@@ -577,5 +618,46 @@ class FleetAjaxController extends AbstractGameController
             ':planetID' => $planetID,
             ':universe' => $this->universe()->current(),
         ]);
+    }
+
+    /**
+     * @param array<string, int|float> $fleetArray
+     * @return list<array<string, mixed>>
+     */
+    private function takenNewEconomyUnits(array $fleetArray): array
+    {
+        $counts = [];
+        foreach ($fleetArray as $hull => $count) {
+            $counts[(string) $hull] = (int) $count;
+        }
+        return FleetSnapshotMath::takeParkedByHull(
+            (new DatabaseUnitInventory($this->db))->listParkedOnPlanet((int) $this->state->PLANET['id']),
+            $counts,
+        ) ?? [];
+    }
+
+    /**
+     * @param array<string, int|float> $fleetArray
+     */
+    private function attachNewEconomyFleet(int $fleetId, array $fleetArray): void
+    {
+        $units = $this->takenNewEconomyUnits($fleetArray);
+        $ids = [];
+        foreach ($units as $unit) {
+            $ids[] = (int) $unit['id'];
+        }
+        (new DatabaseUnitInventory($this->db))->assignToFleet($fleetId, $ids);
+        try {
+            $this->db->update(
+                'UPDATE %%FLEETS%% SET `ships` = :ships, `start_ships` = :startShips, `ship_amount` = :amount WHERE `id` = :id;',
+                [
+                    ':ships' => '',
+                    ':startShips' => '',
+                    ':amount' => count($units),
+                    ':id' => $fleetId,
+                ],
+            );
+        } catch (\Throwable) {
+        }
     }
 }

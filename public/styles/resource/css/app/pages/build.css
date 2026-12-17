@@ -369,3 +369,23 @@
   .card__order .hangar-upto { display: flex; flex: 1 1 100%; align-items: center; gap: var(--space-2); margin: 0; }
   .card__order .hangar-preview { flex: 1 1 100%; margin: 0; font-family: var(--font-mono); }
 }
+
+.classic-blueprint-section{margin:0 0 .75rem}
+.classic-blueprint-section h2{font-size:.82rem;margin:.25rem 0;color:#dceeff}
+.classic-blueprint-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,220px));gap:.5rem;margin:0;padding:0;list-style:none}
+.classic-blueprint-card{display:grid;grid-template-rows:112px auto;overflow:hidden;border:1px solid rgba(112,164,224,.18);background:rgba(7,17,31,.96);border-radius:3px}
+.classic-blueprint-card>img{width:100%;height:112px;object-fit:cover}
+.classic-blueprint-card__body{min-width:0;padding:.45rem}
+.classic-blueprint-card__body h3{margin:0 0 .3rem;font-size:.82rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.classic-blueprint-card__cost{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.18rem}
+.classic-blueprint-card__cost span{height:22px;display:flex;align-items:center;justify-content:center;gap:.18rem;border:1px solid rgba(112,164,224,.12);font-size:.68rem}
+.classic-blueprint-card__cost img{width:16px;height:16px;object-fit:contain}
+.classic-blueprint-card__time{height:20px;display:flex;align-items:center;font-size:.68rem;color:#91aec5}
+.classic-blueprint-card__order{display:grid!important;grid-template-columns:minmax(96px,1fr) 46px!important;gap:.28rem!important;width:100%!important;min-width:0!important;max-width:100%!important}
+.classic-blueprint-card__order input[type="number"]{width:100%!important;min-width:0!important;max-width:100%!important;box-sizing:border-box}
+.classic-blueprint-card__order button{width:46px!important;min-width:46px!important}
+.build-grid .card__order,.build-grid .card__order .control-group{box-sizing:border-box!important;max-inline-size:100%!important;min-inline-size:0!important}
+.build-grid .card__order .control-group{width:100%!important;overflow:hidden}
+.build-grid .card__order .control-group input[type="number"]{flex:1 1 0!important;width:100%!important;max-inline-size:calc(100% - 78px)!important;min-inline-size:0!important;box-sizing:border-box!important}
+.build-grid .card__order .control-group input[type="button"]{flex:0 1 78px!important;max-inline-size:78px!important;box-sizing:border-box!important}
+@media(max-width:720px){.classic-blueprint-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}

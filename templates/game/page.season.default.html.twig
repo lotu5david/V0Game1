@@ -7,7 +7,7 @@
 <section class="panel">
 	{{ ui.panel_head(LNG.format('season_current', seasonNumber)) }}
 	<div class="panel__body">
-		<p>{{ LNG.season_ends }}: {{ php_date('d.m.Y H:i', seasonEndsAt) }} &middot; <span class="season-countdown countdown" data-time="{{ seasonRemaining }}">{{ LNG.format('season_remaining', seasonRemaining // 86400, (seasonRemaining % 86400) // 3600, (seasonRemaining % 3600) // 60) }}</span></p>
+		<p>{{ LNG.season_ends }}: {{ php_date('d.m.Y H:i', seasonEndsAt) }} &middot; <span class="season-countdown">{{ LNG.format('season_remaining', seasonRemaining // 86400, (seasonRemaining % 86400) // 3600, (seasonRemaining % 3600) // 60) }}</span></p>
 	</div>
 </section>
 
@@ -25,7 +25,7 @@
 		</thead>
 		<tbody>
 		{% for row in seasonRows %}
-			<tr{% if row.own %} class="season-own"{% endif %}><td class="num">{{ row.rank }}</td><td>{% if row.user_id is defined and row.user_id %}<a href="#" data-action="dialog-playercard" data-id="{{ row.user_id }}">{{ row.username }}</a>{% else %}{{ row.username }}{% endif %}</td><td class="num">{{ pretty_number(row.score) }}</td></tr>
+			<tr{% if row.own %} class="season-own"{% endif %}><td class="num">{{ row.rank }}</td><td>{{ row.username }}</td><td class="num">{{ pretty_number(row.score) }}</td></tr>
 		{% endfor %}
 		</tbody>
 	</table>
@@ -33,14 +33,7 @@
 	<p class="empty">{{ LNG.season_empty }}</p>
 	{% endif %}
 	<div class="panel__body">
-		{% if seasonOwn %}
-			<p>{{ LNG.format('season_own', seasonOwn.rank, pretty_number(seasonOwn.score)) }}</p>
-			{% if seasonOwn.rankDelta is not null %}
-				{% set rankText = seasonOwn.rankDelta > 0 ? '+' ~ seasonOwn.rankDelta : (seasonOwn.rankDelta < 0 ? seasonOwn.rankDelta ~ '' : '0') %}
-				{% set scoreText = (seasonOwn.scoreDelta > 0 ? '+' : '') ~ pretty_number(seasonOwn.scoreDelta, 1) %}
-				<p class="hint season-delta">{{ LNG.format('season_daily_delta', rankText, scoreText) }}</p>
-			{% endif %}
-		{% else %}<p class="hint">{{ LNG.season_own_none }}</p>{% endif %}
+		{% if seasonOwn %}<p>{{ LNG.format('season_own', seasonOwn.rank, pretty_number(seasonOwn.score)) }}</p>{% else %}<p class="hint">{{ LNG.season_own_none }}</p>{% endif %}
 	</div>
 </section>
 {% else %}
@@ -64,7 +57,7 @@
 				<td>
 				{% for group in past.tops %}
 					<div><strong>{{ group.label }}:</strong>
-					{% for entry in group.top %}{{ entry.rank }}. {% if entry.user_id is defined and entry.user_id %}<a href="#" data-action="dialog-playercard" data-id="{{ entry.user_id }}">{{ entry.username }}</a>{% else %}{{ entry.username }}{% endif %}{% if not loop.last %} &middot; {% endif %}{% endfor %}</div>
+					{% for entry in group.top %}{{ entry.rank }}. {{ entry.username }}{% if not loop.last %} &middot; {% endif %}{% endfor %}</div>
 				{% else %}-{% endfor %}
 				</td>
 			</tr>

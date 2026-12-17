@@ -4,7 +4,7 @@
 {% block title %}{{ LNG.lm_fleet }}{{ parent() }}{% endblock %}
 {% block pagehead %}{{ ui.page_head(LNG.lm_fleet, 'send', '[' ~ galaxy ~ ':' ~ system ~ ':' ~ planet ~ '] ' ~ LNG["type_planet_#{type}"]) }}{% endblock %}
 {% block content %}
-{% set backQuery = {galaxy: galaxy, system: system, planet: planet, type: type, target_mission: mission, group: groupId} %}
+{% set backQuery = {galaxy: galaxy, system: system, planet: planet, type: type, target_mission: mission} %}
 {% for shipId, shipCount in FleetList %}{% set backQuery = backQuery|merge({('ship' ~ shipId): shipCount}) %}{% endfor %}
 {% include 'game/shared.fleetSummary.html.twig' with {changeTargetUrl: path('game_fleet_step1_show', backQuery)} %}
 <form action="{{ path('game_fleet_step3_show') }}" method="post" data-on-submit="check-resources" id="form" class="form-page stack">
@@ -63,6 +63,12 @@
           <td>{{ LNG.tech[903] }}</td>
           <td class="num"><span class="control-group"><a href="#" data-action="max-resource" data-resource="deuterium">{{ LNG.fl_max }}</a> <input name="deuterium" data-on-change="calc-capacity" type="number" inputmode="numeric" class="fleet-amount num"></span></td>
         </tr>
+        {% if newEconomy %}
+        <tr>
+          <td>{{ LNG.tech[904]|default('硅尘') }}</td>
+          <td class="num"><span class="control-group"><a href="#" data-action="max-resource" data-resource="silica">{{ LNG.fl_max }}</a> <input name="silica" data-on-change="calc-capacity" type="number" inputmode="numeric" class="fleet-amount num" min="0"></span></td>
+        </tr>
+        {% endif %}
         {% endif %}
         <tr>
           <td>{{ LNG.fl_resources_left }}</td>
@@ -70,39 +76,11 @@
         </tr>
         {% if not Exchange %}
         <tr>
-          <td colspan="2"><span class="control-group"><a href="#" data-action="max-resources">{{ LNG.fl_all_resources }}</a> · <a href="#" data-action="clear-step2-resources">{{ LNG.fl_load_clear }}</a></span></td>
+          <td colspan="2"><a href="#" data-action="max-resources">{{ LNG.fl_all_resources }}</a></td>
         </tr>
         {% endif %}
         <tr id="selectedResRow"{% if not (predefinedRes['met'] ~ predefinedRes['krist'] ~ predefinedRes['deut'] matches '/[1-9]/') %} hidden{% endif %}>
           <td colspan="2"><a id="selectedres" href="#" data-action="selected-resources" data="{{ predefinedRes['met'] }},{{ predefinedRes['krist'] }},{{ predefinedRes['deut'] }},{{ consumption }}">{{ LNG.fl_selected_resources }}</a></td>
-        </tr>
-        <tr>
-          <td><label for="step2-speed">{{ LNG.fl_fleet_speed }}</label></td>
-          <td class="num">
-            <select id="step2-speed" data-on-change="step2-speed">
-              {% for step, plan in speedPlan|reverse(true) %}
-              <option value="{{ step }}"{% if step == speedStep %} selected{% endif %}{% if not plan.affordable %} disabled{% endif %}>{{ step * 10 }} %</option>
-              {% endfor %}
-            </select>
-          </td>
-        </tr>
-        <tr class="speed-plan-row">
-          <td colspan="2">
-            <div class="speed-plan" role="group" aria-label="{{ LNG.fl_speed_plan_title|e('html_attr') }}">
-              <p class="speed-plan__head"><span>{{ LNG.fl_speed_plan_title }}</span><span class="hint">{{ LNG.fl_speed_plan_hint }}</span></p>
-              {% set maxFuel = max(speedPlan|column('fuel')|merge([1])) %}
-              <div class="speed-plan__grid">
-                {% for step, plan in speedPlan %}
-                  {% set pct = maxFuel > 0 ? (plan.fuel / maxFuel * 100)|round(0) : 0 %}
-                  <button type="button" class="speed-step{% if step == speedStep %} is-selected{% endif %}{% if not plan.affordable %} is-unaffordable{% endif %}" data-action="step2-speed-pick" data-speed-step="{{ step }}" aria-pressed="{{ step == speedStep ? 'true' : 'false' }}"{% if not plan.affordable %} disabled title="{{ LNG.fl_speed_plan_unaffordable|e('html_attr') }}"{% endif %} style="--fuel: {{ pct }}%">
-                    <span class="speed-step__pct mono">{{ step * 10 }} %</span>
-                    <span class="speed-step__time mono">{{ getRestTimeFormat(plan.duration, true) }}</span>
-                    <span class="speed-step__fuel mono">{{ shortly_number(plan.fuel, null, true) }} {{ LNG.tech[903] }}</span>
-                  </button>
-                {% endfor %}
-              </div>
-            </div>
-          </td>
         </tr>
         <tr>
           <td>{{ LNG.fl_fuel_consumption }}</td>
@@ -196,6 +174,7 @@
 	questionList: questionList,
 	tradeMarket: tradeMarket,
 	targetMission: mission,
+	newEconomy: newEconomy,
 	protection: protection,
 	fleet: FleetList,
 	target: [galaxy, system, planet, type],

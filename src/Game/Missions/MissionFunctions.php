@@ -1,5 +1,7 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
 /**
  *  2Moons
  *   by Jan-Otto Kröpke 2009-2016
@@ -25,6 +27,9 @@ use App\Game\Core\Language;
 use App\Game\Core\ResourceUpdate;
 use App\Game\Core\ConfigRegistry;
 use App\Game\Core\Singleton;
+use App\Game\Assembly\DatabaseUnitInventory;
+use App\Game\Assembly\FleetSnapshotMath;
+use App\Game\Core\UniverseRuleset;
 
 /**
  * Base class of all fleet missions (MissionCase*): holds the flying-fleet row being processed ($_fleet), the
@@ -45,9 +50,9 @@ class MissionFunctions
     protected $statsHandler;
 
     protected function __construct(
-        protected Database       $db,
+        protected Database $db,
         protected ConfigRegistry $configs,
-        protected Singleton      $state,
+        protected Singleton $state,
     ) {
         $this->statsHandler = new AdvancedStatsHandler($this->db, $this->configs, $this->state);
     }
@@ -132,8 +137,8 @@ class MissionFunctions
 
             $sql = 'UPDATE %%FLEETS_EVENT%% SET `time` = :time WHERE `fleetID` = :fleetId;';
             $this->db->update($sql, [
-                ':time'    => $this->eventTime,
-                ':fleetId' => $this->_fleet['id'],
+                ':time'     => $this->eventTime,
+                ':fleetId'  => $this->_fleet['id'],
             ]);
         }
 
@@ -195,10 +200,33 @@ class MissionFunctions
     protected function collectDebris(string $tableKey, array $targetData): array
     {
         $e = $this->elements();
-        $debrisIDs = [RESOURCE_METAL, RESOURCE_CRYSTAL];
         $collectedGoods = [];
         $remainingGoods = [];
 
+        if (UniverseRuleset::for((int) ($this->_fleet['universe'] ?? 0))->hasNewEconomy()) {
+            $units = (new DatabaseUnitInventory($this->db))->listInFleet((int) $this->_fleet['id']);
+            $totalStorage = FleetSnapshotMath::recyclingStorage($units, $this->_fleet);
+            $pickup = FleetSnapshotMath::collectFromField(
+                $totalStorage,
+                (float) ($targetData['der_metal'] ?? 0),
+                (float) ($targetData['der_crystal'] ?? 0),
+                (float) ($targetData['der_silica'] ?? 0),
+            );
+            $map = [
+                RESOURCE_METAL => ['take' => $pickup['metal'], 'remain' => $pickup['remaining_metal'], 'col' => 'metal'],
+                RESOURCE_CRYSTAL => ['take' => $pickup['crystal'], 'remain' => $pickup['remaining_crystal'], 'col' => 'crystal'],
+                RESOURCE_SILICA => ['take' => $pickup['silica'], 'remain' => $pickup['remaining_silica'], 'col' => 'silica'],
+            ];
+            foreach ($map as $debrisID => $row) {
+                $fleetColName = 'resource_' . $row['col'];
+                $logColName = 'gained_' . $row['col'];
+                $collectedGoods[$debrisID] = $row['take'];
+                $remainingGoods[$debrisID] = $row['remain'];
+                $this->UpdateFleet($fleetColName, $this->_fleet[$fleetColName] + $collectedGoods[$debrisID]);
+                $this->UpdateFleetLog($logColName, $collectedGoods[$debrisID]);
+            }
+        } else {
+        $debrisIDs = [RESOURCE_METAL, RESOURCE_CRYSTAL];
         $recyclerStorage = 0;
         $otherFleetStorage = 0;
         foreach ($this->fleetFunctions()->unserialize($this->_fleet['ships']) as $shipId => $shipAmount) {
@@ -228,6 +256,7 @@ class MissionFunctions
 
             $this->UpdateFleet($fleetColName, $this->_fleet[$fleetColName] + $collectedGoods[$debrisID]);
             $this->UpdateFleetLog($logColName, $collectedGoods[$debrisID]);
+        }
         }
 
         $this->takeDebris($tableKey, $this->_fleet['end_id'], $collectedGoods);
@@ -339,12 +368,16 @@ class MissionFunctions
     protected function checkEmptyRecycling(array $collectedGoods): void
     {
         $e = $this->elements();
-        $fleetData = $this->fleetFunctions()->unserialize($this->_fleet['ships']);
         $recCount = 0;
+        if (UniverseRuleset::for((int) ($this->_fleet['universe'] ?? 0))->hasNewEconomy()) {
+            $recCount = FleetSnapshotMath::recyclerCount((new DatabaseUnitInventory($this->db))->listInFleet((int) $this->_fleet['id']));
+        } else {
+        $fleetData = $this->fleetFunctions()->unserialize($this->_fleet['ships']);
         foreach ($fleetData as $shipId => $shipAmount) {
             if ($e->isShipType($shipId, SHIP_TYPE_RECYCLER)) {
                 $recCount += $shipAmount;
             }
+        }
         }
         $this->achievementGuard()->run(fn() => $this->miscAchievements()->checkRecAchievements($this->_fleet['owner'], $collectedGoods, $recCount));
     }
@@ -374,10 +407,17 @@ class MissionFunctions
             $LNG['tech'][RESOURCE_CRYSTAL],
         );
         $Message .= '<br>';
+        $remainingNeed = ceil(array_sum($remainingGoods) / $e->capacity(SHIP_RECYCLER));
+        $recyclerLabel = $LNG['tech'][SHIP_RECYCLER];
+        if (UniverseRuleset::for((int) ($this->_fleet['universe'] ?? 0))->hasNewEconomy()) {
+            $units = (new DatabaseUnitInventory($this->db))->listInFleet((int) $this->_fleet['id']);
+            $remainingNeed = FleetSnapshotMath::remainingRecyclersNeeded($units, (int) array_sum($remainingGoods));
+            $recyclerLabel = (new \App\Game\Assembly\BlueprintCombatMapper())->displayName(FleetSnapshotMath::HULL_RECYCLER);
+        }
         $Message .= $LNG->format(
             'bs_derbis_raport',
-            $this->viewHelpers()->prettyNumber(ceil(array_sum($remainingGoods) / $e->capacity(SHIP_RECYCLER))),
-            $LNG['tech'][SHIP_RECYCLER],
+            $this->viewHelpers()->prettyNumber($remainingNeed),
+            $recyclerLabel,
         );
 
         $this->playerMessenger()->sendMessage(
@@ -405,7 +445,7 @@ class MissionFunctions
             INNER JOIN %%USERS_SETTINGS%% us ON us.`user_id` = u.`id`
             WHERE u.`id` = :userId FOR UPDATE;';
         $targetUser = $this->db->selectSingle($sql, [
-            ':userId' => $userId,
+            ':userId'   => $userId,
         ]);
         $sql = "SELECT * FROM %%PLANETS%% WHERE `id` = :planetId FOR UPDATE;";
         $planet = $this->db->selectSingle($sql, [
@@ -424,6 +464,12 @@ class MissionFunctions
      */
     protected function RestoreFleet($onStart = true)
     {
+        if (UniverseRuleset::for((int) ($this->_fleet['universe'] ?? 0))->hasNewEconomy()) {
+            $this->restoreNewEconomyFleet((bool) $onStart);
+
+            return;
+        }
+
         $e = $this->elements();
 
         $fleetData = $this->fleetFunctions()->unserialize($this->_fleet['ships']);
@@ -437,10 +483,10 @@ class MissionFunctions
         $updateQuery = [];
 
         $param = [
-            ':metal'     => $this->_fleet['resource_metal'],
-            ':crystal'   => $this->_fleet['resource_crystal'],
-            ':deuterium' => $this->_fleet['resource_deuterium'],
-            ':planetId'  => $planetId,
+            ':metal'        => $this->_fleet['resource_metal'],
+            ':crystal'      => $this->_fleet['resource_crystal'],
+            ':deuterium'    => $this->_fleet['resource_deuterium'],
+            ':planetId'     => $planetId,
         ];
 
         foreach ($fleetData as $shipId => $shipAmount) {
@@ -467,22 +513,36 @@ class MissionFunctions
      */
     protected function StoreGoodsToPlanet($onStart = false)
     {
+        $sets = [
+            '`metal` = `metal` + :metal',
+            '`crystal` = `crystal` + :crystal',
+            '`deuterium` = `deuterium` + :deuterium',
+        ];
+        $param = [
+            ':metal'        => $this->_fleet['resource_metal'],
+            ':crystal'      => $this->_fleet['resource_crystal'],
+            ':deuterium'    => $this->_fleet['resource_deuterium'],
+            ':planetId'     => ($onStart == true ? $this->_fleet['start_id'] : $this->_fleet['end_id']),
+        ];
+        $unloadSilica = UniverseRuleset::for((int) ($this->_fleet['universe'] ?? 0))->hasNewEconomy()
+            && array_key_exists('resource_silica', $this->_fleet);
+        if ($unloadSilica) {
+            $sets[] = 'p.`silica` = p.`silica` + :silica';
+            $param[':silica'] = $this->_fleet['resource_silica'];
+        }
+
         $sql = 'UPDATE %%PLANETS%% as p, %%USERS%% as u SET
-            `metal` = `metal` + :metal,
-            `crystal` = `crystal` + :crystal,
-            `deuterium` = `deuterium` + :deuterium
+            ' . implode(', ', $sets) . '
             WHERE p.`id` = :planetId AND u.`id` = p.`id_owner`;';
 
-        $this->db->update($sql, [
-            ':metal'     => $this->_fleet['resource_metal'],
-            ':crystal'   => $this->_fleet['resource_crystal'],
-            ':deuterium' => $this->_fleet['resource_deuterium'],
-            ':planetId'  => ($onStart == true ? $this->_fleet['start_id'] : $this->_fleet['end_id']),
-        ]);
+        $this->db->update($sql, $param);
 
         $this->UpdateFleet('resource_metal', '0');
         $this->UpdateFleet('resource_crystal', '0');
         $this->UpdateFleet('resource_deuterium', '0');
+        if ($unloadSilica) {
+            $this->UpdateFleet('resource_silica', '0');
+        }
     }
 
     /**
@@ -544,7 +604,7 @@ class MissionFunctions
             WHERE `id` = :fleetId';
 
         $this->db->delete($sql, [
-            ':fleetId' => $this->_fleet['id'],
+            ':fleetId'  => $this->_fleet['id'],
         ]);
     }
 
@@ -594,12 +654,12 @@ class MissionFunctions
 
         $sql = 'SELECT `name` FROM %%PLANETS%% WHERE `id` = :planetId;';
         $planetNameStart = $this->db->selectSingle($sql, [
-            ':planetId' => $this->_fleet['start_id'],
+            ':planetId'	=> $this->_fleet['start_id'],
         ], 'name');
 
         $sql = 'SELECT `name` FROM %%PLANETS%% WHERE `id` = :planetId;';
-        $planetNameEnd = $this->db->selectSingle($sql, [
-            ':planetId' => $this->_fleet['end_id'],
+        $planetNameEnd	= $this->db->selectSingle($sql, [
+            ':planetId'	=> $this->_fleet['end_id'],
         ], 'name');
 
         $Message = $LNG->format(
@@ -710,8 +770,8 @@ class MissionFunctions
             WHERE `universe` = :universe AND `memorial` = 0 
             ORDER BY `units` DESC LIMIT 1 OFFSET :offset;";
         $topKbUnits = $db->selectSingle($sql, [
-            ':universe' => $universe,
-            ':offset'   => TOPKB_LIMIT - 1,
+            ':universe'     => $universe,
+            ':offset'  => TOPKB_LIMIT - 1,
         ], 'units');
 
         $result = false;
@@ -720,5 +780,40 @@ class MissionFunctions
         }
 
         return $result;
+    }
+    /**
+     * Parks surviving instance rows on the planet and unloads cargo. Does not write
+     * temporary combat ids into classic planet ship columns.
+     */
+    private function restoreNewEconomyFleet(bool $onStart): void
+    {
+        $planetId = $onStart ? $this->_fleet['start_id'] : $this->_fleet['end_id'];
+        $userId = $onStart ? $this->_fleet['owner'] : $this->_fleet['target_owner'];
+        $time = $onStart ? $this->_fleet['return_time'] : $this->_fleet['arrival_time'];
+        $this->UpdatePlanet($userId, $planetId, $time);
+
+        (new DatabaseUnitInventory($this->db))->parkFleet((int) $this->_fleet['id'], (int) $planetId);
+
+        $sets = [
+            'p.`metal` = p.`metal` + :metal',
+            'p.`crystal` = p.`crystal` + :crystal',
+            'p.`deuterium` = p.`deuterium` + :deuterium',
+        ];
+        $param = [
+            ':metal' => $this->_fleet['resource_metal'],
+            ':crystal' => $this->_fleet['resource_crystal'],
+            ':deuterium' => $this->_fleet['resource_deuterium'],
+            ':planetId' => $planetId,
+        ];
+        if (array_key_exists('resource_silica', $this->_fleet)) {
+            $sets[] = 'p.`silica` = p.`silica` + :silica';
+            $param[':silica'] = $this->_fleet['resource_silica'];
+        }
+
+        $sql = 'UPDATE %%PLANETS%% as p, %%USERS%% as u SET
+            ' . implode(', ', $sets) . '
+            WHERE p.`id` = :planetId AND u.`id` = p.`id_owner`;';
+        $this->db->update($sql, $param);
+        $this->KillFleet();
     }
 }

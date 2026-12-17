@@ -2,6 +2,7 @@
 
 namespace App\Game\Notifications;
 
+use App\Game\Core\ConfigRegistry;
 use App\Game\Core\Database;
 use App\Game\Core\Discord;
 use App\Game\Core\Singleton;
@@ -23,24 +24,18 @@ class NotificationDispatcher
     public const TYPE_QUEUE_RESEARCH = 'queue_research';
     public const TYPE_QUEUE_SHIPYARD = 'queue_shipyard';
     public const TYPE_FARM_AWAKE = 'farm_awake';
-    public const TYPE_PM = 'pm';
-    public const TYPE_CIRCULAR = 'circular';
-    public const TYPE_ACS_INVITE = 'acs_invite';
     /** the settings page's test button: ignores the preferences */
     public const TYPE_TEST = 'test';
 
     /** type => users_settings column that switches it on; a type not listed here is sent whenever a channel exists */
     public const PREFERENCE_COLUMNS = [
-        self::TYPE_ATTACK         => 'notify_attack',
-        self::TYPE_SPY            => 'notify_spy',
-        self::TYPE_FLEET_RETURN   => 'notify_fleet_return',
-        self::TYPE_QUEUE_BUILD    => 'notify_queue_build',
+        self::TYPE_ATTACK => 'notify_attack',
+        self::TYPE_SPY => 'notify_spy',
+        self::TYPE_FLEET_RETURN => 'notify_fleet_return',
+        self::TYPE_QUEUE_BUILD => 'notify_queue_build',
         self::TYPE_QUEUE_RESEARCH => 'notify_queue_research',
         self::TYPE_QUEUE_SHIPYARD => 'notify_queue_shipyard',
-        self::TYPE_FARM_AWAKE     => 'notify_farm_awake',
-        self::TYPE_PM             => 'notify_pm',
-        self::TYPE_CIRCULAR       => 'notify_circular',
-        self::TYPE_ACS_INVITE     => 'notify_acs_invite',
+        self::TYPE_FARM_AWAKE => 'notify_farm_awake',
     ];
 
     private readonly NotificationTransport $transport;
@@ -50,11 +45,12 @@ class NotificationDispatcher
      * @param string $defaultUri public base URL (env DEFAULT_URI), used to make relative links absolute when run from the console
      */
     public function __construct(
-        private readonly Database  $db,
+        private readonly Database $db,
+        private readonly ConfigRegistry $configs,
         private readonly Singleton $state,
-        ?NotificationTransport     $transport  = null,
+        ?NotificationTransport $transport = null,
         #[Autowire('%env(DEFAULT_URI)%')]
-        private readonly string    $defaultUri = '',
+        private readonly string $defaultUri = '',
     ) {
         $this->transport = $transport ?? new HttpNotificationTransport(new VapidKeys($db), $defaultUri);
     }
@@ -67,13 +63,7 @@ class NotificationDispatcher
      */
     public function notify(int $userId, string $type, string $title, string $body, string $url): void
     {
-        $this->notifyBatch([[
-            'user_id' => $userId,
-            'type'    => $type,
-            'title'   => $title,
-            'body'    => $body,
-            'url'     => $url,
-        ]]);
+        $this->notifyBatch([['user_id' => $userId, 'type' => $type, 'title' => $title, 'body' => $body, 'url' => $url]]);
     }
 
     /**
@@ -88,65 +78,6 @@ class NotificationDispatcher
             return;
         }
         $ids = array_values(array_unique(array_map(static fn(array $n): int => (int) $n['user_id'], $notifications)));
-        [$settings, $subscriptions] = $this->loadRecipients($ids);
-
-        $push = [];
-        $discord = [];
-        foreach ($notifications as $index => $n) {
-            $userId = (int) $n['user_id'];
-            if (!isset($settings[$userId]) || !self::wants($settings[$userId], $n['type'])) {
-                continue;
-            }
-            $url = $this->absoluteUrl($n['url']);
-            $payload = json_encode([
-                'title' => $n['title'],
-                'body'  => $n['body'],
-                'url'   => $url,
-                'tag'   => $n['type'],
-            ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-            foreach ($subscriptions[$userId] ?? [] as $subscription) {
-                $push[$index . ':' . $subscription['id']] = [
-                    'subscription' => $subscription,
-                    'payload'      => $payload,
-                ];
-            }
-            $hook = trim((string) ($settings[$userId]['notify_discord_webhook'] ?? ''));
-            if ($hook !== '' && Discord::isAllowedWebhook($hook)) {
-                $discord[$index] = [
-                    'webhook' => $hook,
-                    'content' => '**' . $n['title'] . '**' . "\n" . $n['body'] . "\n" . $url,
-                ];
-            }
-        }
-
-        if ($push !== []) {
-            $this->settlePushes($push, $this->transport->sendPushBatch($push));
-        }
-        if ($discord !== []) {
-            $this->transport->sendDiscordBatch($discord);
-        }
-    }
-
-    /**
-     * Whether the player's settings row switches this notification type on (unknown types: always).
-     *
-     * @param array<string, mixed> $settings
-     */
-    public static function wants(array $settings, string $type): bool
-    {
-        $column = self::PREFERENCE_COLUMNS[$type] ?? null;
-
-        return $column === null || !empty($settings[$column]);
-    }
-
-    /**
-     * Loads settings and push subscriptions for the given user IDs in chunks.
-     *
-     * @param list<int> $ids
-     * @return array{0: array<int, array<string, mixed>>, 1: array<int, list<array<string, mixed>>>}
-     */
-    private function loadRecipients(array $ids): array
-    {
         $settings = [];
         $subscriptions = [];
         foreach (array_chunk($ids, 500) as $chunk) {
@@ -159,7 +90,38 @@ class NotificationDispatcher
             }
         }
 
-        return [$settings, $subscriptions];
+        $push = [];
+        $discord = [];
+        foreach ($notifications as $index => $n) {
+            $userId = (int) $n['user_id'];
+            if (!isset($settings[$userId]) || !self::wants($settings[$userId], $n['type'])) {
+                continue;
+            }
+            $url = $this->absoluteUrl($n['url']);
+            $payload = json_encode(['title' => $n['title'], 'body' => $n['body'], 'url' => $url, 'tag' => $n['type']], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            foreach ($subscriptions[$userId] ?? [] as $subscription) {
+                $push[$index . ':' . $subscription['id']] = ['subscription' => $subscription, 'payload' => $payload];
+            }
+            $hook = trim((string) ($settings[$userId]['notify_discord_webhook'] ?? ''));
+            if ($hook !== '' && Discord::isAllowedWebhook($hook)) {
+                $discord[$index] = ['webhook' => $hook, 'content' => '**' . $n['title'] . '**' . "\n" . $n['body'] . "\n" . $url];
+            }
+        }
+
+        if ($push !== []) {
+            $this->settlePushes($push, $this->transport->sendPushBatch($push));
+        }
+        if ($discord !== []) {
+            $this->transport->sendDiscordBatch($discord);
+        }
+    }
+
+    /** Whether the player's settings row switches this notification type on (unknown types: always). */
+    public static function wants(array $settings, string $type): bool
+    {
+        $column = self::PREFERENCE_COLUMNS[$type] ?? null;
+
+        return $column === null || !empty($settings[$column]);
     }
 
     /**

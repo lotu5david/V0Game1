@@ -1,3 +1,4 @@
+{# Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src. #}
 {% import '_macros/ui.html.twig' as ui -%}
 {% extends layout_template %}
 {% block title %}{{ LNG.lm_fleet }}{{ parent() }}{% endblock %}
@@ -15,20 +16,7 @@
   {% for elementID, fleetArray in shiptypes %}
     {% set ships = ships|merge([{id: fleetArray.id, expo: fleetArray.expo, capacity: fleetArray.capacity}]) %}
   {% endfor %}
-  {{ data_island('fleet-table-data', {
-    ships: ships,
-    templates: fleetTemplates,
-    urls: {
-      tplSave: path('game_fleet_table_template_save'),
-      tplDelete: path('game_fleet_step_ajax_template_delete')
-    },
-    texts: {
-      tplSaved: LNG.al_saved,
-      tplDelete: LNG.fl_tpl_delete,
-      tplDelConfirm: LNG.custom_fleet_confirm,
-      tplInvalid: LNG.fl_tpl_invalid
-    }
-  }) }}
+  {{ data_island('fleet-table-data', {ships: ships}) }}
   <section class="panel panel--flush">
   {{ ui.panel_head(LNG.fl_fleets, activeFleetSlots) }}
   <div class="flyingFleets-scroll">
@@ -51,7 +39,7 @@
         <tr class="fleet-row">
           <td class="fleet-col-id ctr">{{ loop.index }}</td>
           <td class="fleet-col-mission ctr fl-mission{% if FlyingFleetRow.cssClass %} {{ FlyingFleetRow.cssClass }}{% endif %}">
-            {% set tt_res %}<table class='tt-fleet-res'><tr><td>{{ LNG['tech'][901] }}</td><td>{{ FlyingFleetRow.metal }}</td></tr><tr><td>{{ LNG['tech'][902] }}</td><td>{{ FlyingFleetRow.crystal }}</td></tr><tr><td>{{ LNG['tech'][903] }}</td><td>{{ FlyingFleetRow.deuterium }}</td></tr></table>{% endset %}
+            {% set tt_res %}<table class='tt-fleet-res'><tr><td>{{ LNG['tech'][901] }}</td><td>{{ FlyingFleetRow.metal }}</td></tr><tr><td>{{ LNG['tech'][902] }}</td><td>{{ FlyingFleetRow.crystal }}</td></tr><tr><td>{{ LNG['tech'][903] }}</td><td>{{ FlyingFleetRow.deuterium }}</td></tr>{% if newEconomy %}<tr><td>{{ LNG['tech'][904]|default('硅尘') }}</td><td>{{ FlyingFleetRow.silica|default(0) }}</td></tr>{% endif %}</table>{% endset %}
             <a
               data-tooltip-content="{{ tt_res|e('html') }}"
               class="tooltip">
@@ -65,13 +53,13 @@
                 <a title="{{ LNG.fl_onway }}">{{ LNG.fl_a }}</a>
               {% endif %}
           </td>
-          {% set tt_ships %}<table><tr><th colspan='2' class='text-center'>{{ LNG.fl_info_detail }}</th></tr>{% for shipID, shipCount in FlyingFleetRow.FleetList %}<tr><td class='transparent'>{{ LNG.tech[shipID] }}:</td><td class='transparent'>{{ shipCount }}</td></tr>{% endfor %}</table>{% endset %}
+          {% set tt_ships %}<table><tr><th colspan='2' class='text-center'>{{ LNG.fl_info_detail }}</th></tr>{% if FlyingFleetRow.FleetComposition is defined and FlyingFleetRow.FleetComposition %}{% for row in FlyingFleetRow.FleetComposition %}<tr><td class='transparent'>{{ row.name }}:</td><td class='transparent'>{{ row.quantity }}</td></tr>{% endfor %}{% else %}{% for shipID, shipCount in FlyingFleetRow.FleetList %}<tr><td class='transparent'>{{ LNG.tech[shipID] }}:</td><td class='transparent'>{{ shipCount }}</td></tr>{% endfor %}{% endif %}</table>{% endset %}
           <td class="num fl-amount" data-label="{{ LNG.fl_ammount }}"><a class="tooltip_sticky"
                  data-tooltip-content="{{ tt_ships|e('html') }}">{{ FlyingFleetRow.amount }}</a>
           </td>
           <td class="num fl-res" data-label="{{ LNG.fl_resources }}">
-            {% if FlyingFleetRow.metal + FlyingFleetRow.crystal + FlyingFleetRow.deuterium > 0 %}
-              {% for resKey, resId in {metal: 901, crystal: 902, deuterium: 903} %}
+            {% if FlyingFleetRow.metal + FlyingFleetRow.crystal + FlyingFleetRow.deuterium + (newEconomy ? FlyingFleetRow.silica|default(0) : 0) > 0 %}
+              {% for resKey, resId in (newEconomy ? {metal: 901, crystal: 902, deuterium: 903, silica: 904} : {metal: 901, crystal: 902, deuterium: 903}) %}
                 {% set resAmount = attribute(FlyingFleetRow, resKey) %}
                 <span class="fl-res__item{% if resAmount <= 0 %} is-zero{% endif %}" title="{{ LNG['tech'][resId] }}: {{ pretty_number(resAmount) }}"><img src="{{ theme_asset('images/' ~ resKey ~ '.gif') }}" alt="{{ LNG['tech'][resId] }}" width="16" height="11">{{ shortly_number(resAmount, null, true) }}</span>
               {% endfor %}
@@ -125,33 +113,6 @@
   </table>
   </div>
   </section>
-  {% if fleetLedger is defined %}
-  <details class="panel fleet-ledger">
-    <summary class="panel__head"><h2>{{ LNG.fl_ledger_title }}</h2><span class="hint">{{ LNG.fl_ledger_hint }}</span></summary>
-    {% if fleetLedger.hasData %}
-    <div class="table-scroll">
-      <table class="data fleet-ledger__table">
-        <thead>
-          <tr><th>{{ LNG.fl_ledger_period }}</th><th class="num">{{ LNG.fl_ledger_launches }}</th><th class="num">{{ LNG.fl_ledger_attacks }}</th><th class="num">{{ LNG.fl_ledger_fuel }}</th><th class="num">{{ LNG.fl_ledger_cargo }}</th><th class="num">{{ LNG.fl_ledger_loot }}</th><th class="num">{{ LNG.fl_ledger_canceled }}</th></tr>
-        </thead>
-        <tbody>
-          {% for period in fleetLedger.periods %}
-            <tr><td>{{ attribute(LNG, 'fl_ledger_' ~ period.key) }}</td><td class="num">{{ pretty_number(period.launches) }}</td><td class="num">{{ pretty_number(period.attacks) }}</td><td class="num">{{ pretty_number(period.fuel) }}</td><td class="num">{{ pretty_number(period.cargo) }}</td><td class="num">{{ pretty_number(period.loot) }}</td><td class="num">{{ pretty_number(period.canceled) }}</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
-    <div class="fleet-ledger__foot">
-      {% if fleetLedger.topTarget %}<p class="hint">{{ LNG.fl_ledger_top_target }}: <strong>{{ fleetLedger.topTarget.label }}</strong> ({{ fleetLedger.topTarget.count }})</p>{% endif %}
-      <div class="fleet-ledger__days" role="img" aria-label="{{ LNG.fl_ledger_daily }}">
-        {% for day in fleetLedger.days %}<span class="fleet-ledger__day" title="{{ php_date('d.m.', day.timestamp) }}: {{ pretty_number(day.launches) }}"><span style="--h: {{ day.bar }}%"></span></span>{% endfor %}
-      </div>
-    </div>
-    {% else %}
-    <p class="panel__body hint">{{ LNG.fl_ledger_no_data }}</p>
-    {% endif %}
-  </details>
-  {% endif %}
     {% if acsData %}
         {% include 'game/shared.fleetTable.acsTable.html.twig' %}
     {% endif %}
@@ -161,7 +122,6 @@
     <input type="hidden" name="planet" value="{{ targetPlanet }}">
     <input type="hidden" name="type" value="{{ targetType }}">
     <input type="hidden" name="target_mission" value="{{ targetMission }}">
-    {% if targetGroup %}<input type="hidden" name="group" value="{{ targetGroup }}">{% endif %}
     {% if directTarget %}<input type="hidden" name="direct" value="1">{% endif %}
     {% set selectTitle %}{{ LNG.fl_new_mission_title }}{% if targetMission > 0 %}: {{ LNG["type_mission_#{targetMission}"] }} [{{ targetGalaxy }}:{{ targetSystem }}:{{ targetPlanet }}]{% endif %}{% endset %}
     <div class="stack">
@@ -177,16 +137,18 @@
         <td class="num fl-col-exp">{% if game_config('wiki_url') %}<a{% if targetMission > 0 and targetMission != 15 %} hidden{% endif %} href="{{ game_config('wiki_url')|trim('/', 'right')|e('html_attr') }}/wiki/{% if lang != 'de' and lang != 'of' and lang != 'pi' %}En/{% endif %}Expeditionen" class="tooltip url" data-tooltip-content="{{ LNG.fl_expocap_explain|e('html_attr') }}" id="expocount" expocap="{{ maxExpo }}">-</a>{% else %}<span{% if targetMission > 0 and targetMission != 15 %} hidden{% endif %} class="tooltip" data-tooltip-content="{{ LNG.fl_expocap_explain|e('html_attr') }}" id="expocount" expocap="{{ maxExpo }}">-</span>{% endif %}</td>
       </tr>
         {% for FleetRow in FleetsOnPlanet %}
-          <tr class="ship-row" data-name="{{ LNG.tech[FleetRow.id] }}" data-count="{{ FleetRow.count }}" data-speed="{{ FleetRow.speed }}" data-cap="{{ shiptypes[FleetRow.id].capacity|default(0) }}">
-            <td>{{ LNG.tech[FleetRow.id] }}{% if FleetRow.speed != 0 %}<span class="ship-meta"><span title="{{ LNG.fl_max_speed }}">{{ icon('rocket') }} {{ pretty_number(FleetRow.speed) }}</span> <span title="{{ LNG.fl_cargo_capacity }}">{{ icon('truck') }} {{ pretty_number(shiptypes[FleetRow.id].capacity|default(0)) }}</span></span>{% endif %}</td>
+          {% set rowName = FleetRow.name|default(LNG.tech[FleetRow.id]) %}
+          {% set rowCap = FleetRow.capacity|default(shiptypes[FleetRow.id].capacity|default(0)) %}
+          <tr class="ship-row" data-name="{{ rowName }}" data-count="{{ FleetRow.count }}" data-speed="{{ FleetRow.speed }}" data-cap="{{ rowCap }}">
+            <td>{{ rowName }}{% if FleetRow.speed != 0 %}<span class="ship-meta"><span title="{{ LNG.fl_max_speed }}">{{ icon('rocket') }} {{ pretty_number(FleetRow.speed) }}</span> <span title="{{ LNG.fl_cargo_capacity }}">{{ icon('truck') }} {{ pretty_number(rowCap) }}</span></span>{% endif %}</td>
             <td class="num fl-col-speed">{% if FleetRow.speed != 0 %}{{ pretty_number(FleetRow.speed) }}{% else %}-{% endif %}</td>
-            <td class="num fl-col-cap">{{ pretty_number(shiptypes[FleetRow.id].capacity|default(0)) }}</td>
+            <td class="num fl-col-cap">{{ pretty_number(rowCap) }}</td>
             <td class="num" id="ship{{ FleetRow.id }}_value" data-count="{{ FleetRow.count }}">{{ pretty_number(FleetRow.count) }}</td>
             <td class="num">
               {% if FleetRow.speed != 0 %}
                 <span class="control-group">
                   <button type="button" class="link" data-action="no-ship" data-ship="ship{{ FleetRow.id }}">{{ LNG.fl_null }}</button>
-                  <input type="number" inputmode="numeric" name="ship{{ FleetRow.id }}" id="ship{{ FleetRow.id }}_input" value="0" min="0" class="fleet-amount" aria-label="{{ LNG.tech[FleetRow.id] }}">
+                  <input type="number" inputmode="numeric" name="ship{{ FleetRow.id }}" id="ship{{ FleetRow.id }}_input" value="0" min="0" class="fleet-amount" aria-label="{{ rowName }}">
                   <button type="button" class="link" data-action="max-ship" data-ship="ship{{ FleetRow.id }}">{{ LNG.fl_max }}</button>
                 </span>
               {% endif %}
@@ -207,18 +169,7 @@
           {% endif %}
         </div></td>
       </tr>
-      <tr><td colspan="5" class="quick-fleets">
-        <span class="quick-fleets__label">{{ LNG.fl_quick_fleets }}</span>
-        <span id="customfleets" class="quick-fleets__list"></span>
-        <span id="customfleets-hint" class="hint" hidden>{{ LNG.fl_quick_fleets_hint }}</span>
-        {% if FleetsOnPlanet|length > 0 %}
-        <span class="control-group quick-fleets__save">
-          <input type="text" id="fleet-tpl-name" maxlength="40" placeholder="{{ LNG.fl_tpl_name }}" aria-label="{{ LNG.fl_tpl_save_current }}">
-          <button type="button" class="link" data-action="save-fleet-template">{{ LNG.fl_tpl_save }}</button>
-        </span>
-        <span class="reason reason--bad" id="fleet-tpl-error" role="alert" hidden></span>
-        {% endif %}
-      </td></tr>
+      <tr><td colspan="5" class="quick-fleets"><span class="quick-fleets__label">{{ LNG.fl_quick_fleets }}</span> <span id="customfleets" class="quick-fleets__list"></span><span id="customfleets-hint" class="hint" hidden>{{ LNG.fl_quick_fleets_hint }}</span></td></tr>
     </table>
     </section>
     <section class="panel panel--flush">
@@ -282,8 +233,10 @@
             </td>
             <td class="ctr">
               <span class="row-actions">
+{% if not newEconomy %}
                 <button type="button" class="row-action {% if FleetsOnPlanet[202].count == 0 %}colorNegative{% else %}{% if FleetsOnPlanet[202].count >= entry.needed202 %}colorPositive{% else %}colorNeutral{% endif %}{% endif %} clickable" data-action="cargo-preset" data-type="202" data-galaxy="{{ entry.galaxy }}" data-system="{{ entry.system }}" data-planet="{{ entry.planet }}" data-planet-type="{{ entry.planet_type }}" data-metal="{{ entry.metal }}" data-crystal="{{ entry.crystal }}" data-deuterium="{{ entry.deuterium }}" data-total="{{ entry.total }}" data-ship202="{{ FleetsOnPlanet[202].count|default(0) }}" data-ship203="{{ FleetsOnPlanet[203].count|default(0) }}" data-needed202="{{ entry.needed202 }}" data-needed203="{{ entry.needed203 }}" data-capacity202="{{ shiptypes[202].capacity }}" data-capacity203="{{ shiptypes[203].capacity }}" aria-label="{{ LNG.tech[202]|e('html_attr') }}">{{ icon('car') }}</button>
                 <button type="button" class="row-action {% if FleetsOnPlanet[203].count == 0 %}colorNegative{% else %}{% if FleetsOnPlanet[203].count >= entry.needed203 %}colorPositive{% else %}colorNeutral{% endif %}{% endif %} clickable" data-action="cargo-preset" data-type="203" data-galaxy="{{ entry.galaxy }}" data-system="{{ entry.system }}" data-planet="{{ entry.planet }}" data-planet-type="{{ entry.planet_type }}" data-metal="{{ entry.metal }}" data-crystal="{{ entry.crystal }}" data-deuterium="{{ entry.deuterium }}" data-total="{{ entry.total }}" data-ship202="{{ FleetsOnPlanet[202].count|default(0) }}" data-ship203="{{ FleetsOnPlanet[203].count|default(0) }}" data-needed202="{{ entry.needed202 }}" data-needed203="{{ entry.needed203 }}" data-capacity202="{{ shiptypes[202].capacity }}" data-capacity203="{{ shiptypes[203].capacity }}" aria-label="{{ LNG.tech[203]|e('html_attr') }}">{{ icon('truck') }}</button>
+{% endif %}
               </span>
             </td>
           </tr>
@@ -316,6 +269,51 @@
       <td>+{{ bonusImpulse }} %</td>
       <td>+{{ bonusHyperspace }} %</td>
     </tr>
+  </table>
+  </section>
+  <section class="panel panel--flush">
+  <header class="panel__head clickable" data-action="toggle-custom-fleet"><h2><span id="c_fleet_span">▼</span> {{ LNG["custom_fleet"] }}</h2></header>
+  <table id="customfleet" style="display: none" data-noname="{{ LNG['fleet_table_custom_empty_name'] }}" data-delconf="{{ LNG['custom_fleet_confirm'] }}" data-saved="{{ LNG['al_saved'] }}">
+    <tr>
+      <th colspan=3><select id="cfleet_select" class="control-wide">
+
+        </select></th>
+    </tr>
+    <tr>
+      <th colspan=3><input id="cfleet_name" placeholder="name" class="control-wide"></th>
+    </tr>
+    <tr>
+      <td colspan=1>{{ LNG['type_mission_15'] }}</td>
+      <td colspan=2 id="ship_expo_points"></td>
+    </tr>
+    <tr>
+      <td colspan=1>{{ LNG['in_capacity'] }}</td>
+      <td colspan=2 id="ship_cargo_points"></td>
+    </tr>
+
+    <tr>
+      <th colspan="2">{{ LNG.tech[200] }}</th>
+      <th colspan="1" class="num">{{ LNG['rec_count'] }}</th>
+    </tr>
+      {% for elementID, fleetArray in shiptypes %}
+        <tr>
+          <td colspan="2">{{ LNG.tech[fleetArray.id] }}</td>
+          <td colspan="1" class="num"><input id="ship_{{ fleetArray.id }}" type="number" inputmode="numeric" value="0"></td>
+        </tr>
+      {% endfor %}
+
+    <tr>
+      <td colspan="3" class="form-actions">
+        <button id="cf_save">
+            {{ LNG['al_save'] }}
+        </button>
+        <button id="cf_del">
+            {{ LNG['al_dlte'] }}
+        </button>
+      </td>
+    </tr>
+
+
   </table>
   </section>
 {% endblock %}

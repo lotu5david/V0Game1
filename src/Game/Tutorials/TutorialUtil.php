@@ -1,5 +1,9 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
+
+
 /**
  * pr0game powered by steemnova
  * tutorial
@@ -7,6 +11,8 @@
  */
 
 namespace App\Game\Tutorials;
+
+use App\Game\Economy\NewEconomyContentPolicy;
 
 use App\Game\Core\Database;
 
@@ -32,9 +38,9 @@ class TutorialUtil
      * Adds the missing users_tutorial and users_tutorial_goal rows (tutorials and goals that were enabled after the player started, or all for a new player); throttled to once per SYNC_INTERVAL seconds per player in the session.
      */
     public function __construct(
-        protected \App\Game\Core\Database       $db,
+        protected \App\Game\Core\Database $db,
         protected \App\Game\Core\ConfigRegistry $configs,
-        protected \App\Game\Core\Singleton      $state,
+        protected \App\Game\Core\Singleton $state,
     ) {
         /**
          * @var Database
@@ -62,11 +68,7 @@ class TutorialUtil
         $this->insertMissingGoals($USER);
 
         $this->idle = $symfonySession !== null && $this->getCurrentStep((int) $USER['id'], (int) $USER['universe']) === [];
-        $symfonySession?->set('tutorialSync', [
-            'key'  => $syncKey,
-            'time' => $this->state->runtime->timestamp,
-            'idle' => $this->idle,
-        ]);
+        $symfonySession?->set('tutorialSync', ['key' => $syncKey, 'time' => $this->state->runtime->timestamp, 'idle' => $this->idle]);
     }
 
     /**
@@ -84,16 +86,16 @@ class TutorialUtil
             WHERE t.`enabled` = 1 AND tu.`id` IS NULL
               AND t.`id` NOT IN ( SELECT `tutorialID` AS id FROM %%USERS_TUTORIAL%% WHERE `userID` = :userID )";
         $missing = $db->select($sql, [
-            ':userID'   => $USER['id'],
+            ':userID' => $USER['id'],
             ':universe' => $USER['universe'],
         ]);
 
         $sql = "INSERT INTO %%USERS_TUTORIAL%% (`userID`, `tutorialID`, `claimed`) VALUES (:userID, :tutorialID, :claimed);";
         foreach ($missing as $tutorialRow) {
             $db->insert($sql, [
-                ':userID'     => $USER['id'],
+                ':userID' => $USER['id'],
                 ':tutorialID' => $tutorialRow['id'],
-                ':claimed'    => ($this->viewHelpers()->isModuleAvailable(MODULE_TUTORIAL_REWARDS) ? 0 : 1),
+                ':claimed' => ($this->viewHelpers()->isModuleAvailable(MODULE_TUTORIAL_REWARDS) ? 0 : 1),
             ]);
         }
     }
@@ -114,14 +116,14 @@ class TutorialUtil
             WHERE t.`enabled` = 1 AND tg.`enabled` = 1 AND tu.`id` IS NULL
               AND tg.`id` NOT IN ( SELECT `tutorialGoalID` AS id FROM %%USERS_TUTORIAL_GOAL%% WHERE `userID` = :userID )";
         $missing = $db->select($sql, [
-            ':userID'   => $USER['id'],
+            ':userID' => $USER['id'],
             ':universe' => $USER['universe'],
         ]);
 
         $sql = "INSERT INTO %%USERS_TUTORIAL_GOAL%% (`userID`, `tutorialGoalID`) VALUES (:userID, :tutorialGoalID);";
         foreach ($missing as $tutorialGoalRow) {
             $db->insert($sql, [
-                ':userID'         => $USER['id'],
+                ':userID' => $USER['id'],
                 ':tutorialGoalID' => $tutorialGoalRow['id'],
             ]);
         }
@@ -140,48 +142,58 @@ class TutorialUtil
             return [];
         }
 
+        $LNG = $this->state->LNG;
+        $LNG->includeData(['TUTORIAL']);
+        $USER = $this->state->USER;
+        if (method_exists($LNG, 'applyNewEconomyOverlay')) {
+            $LNG->applyNewEconomyOverlay((int) $USER['universe']);
+        }
+
         if ($this->idle) {
             return [];
         }
 
-        $USER = $this->state->USER;
-        $tutorialStep = $this->getCurrentStep((int) $USER['id'], (int) $USER['universe'], true);
+        $tutorialStep = $this->getCurrentStep($USER['id'], $USER['universe']);
         if (empty($tutorialStep)) {
             return [];
         }
 
-        $LNG = $this->state->LNG;
-        $LNG->includeData(['TUTORIAL']);
-
         $supportClass = $this->getSupportClass($tutorialStep, $USER);
         $translationKey = $tutorialStep['translation_key'];
 
-        $position = [
-            'position' => (int) ($tutorialStep['_position'] ?? 0),
-            'total'    => (int) ($tutorialStep['_total'] ?? 0),
-        ];
-        $goals = $supportClass->listGoals();
-        $fullfilled = true;
-        foreach ($goals as $goalRow) {
-            if (empty($goalRow['fullfilled'])) {
-                $fullfilled = false;
-                break;
-            }
-        }
+        // "last" = no enabled step with a higher order: total minus the steps up to this one (saves the next-step query)
+        $position = $this->stepPosition((int) $tutorialStep['order'], (int) $USER['universe']);
         $tutorial = [
-            'key'        => (string) $translationKey,
-            'title'      => new \Twig\Markup((string) $LNG['tutorial_title'][$translationKey], 'UTF-8'),
-            'text'       => new \Twig\Markup((string) $LNG['tutorial_text'][$translationKey], 'UTF-8'),
-            'fullfilled' => $fullfilled,
-            'goals'      => $goals,
-            'rewards'    => $supportClass->listRewards(),
-            'last'       => $position['position'] >= $position['total'],
-            'skippable'  => $tutorialStep['skippable'],
-            'order'      => $tutorialStep['order'],
-            'id'         => $tutorialStep['id'],
+            'title' => new \Twig\Markup((string) $LNG['tutorial_title'][$translationKey], 'UTF-8'),
+            'text' => new \Twig\Markup((string) $LNG['tutorial_text'][$translationKey], 'UTF-8'),
+            'fullfilled' => $supportClass->isFullfilled(),
+            'goals' => $supportClass->listGoals(),
+            'rewards' => $supportClass->listRewards(),
+            'last' => $position['position'] >= $position['total'],
+            'skippable' => $tutorialStep['skippable'],
+            'order' => $tutorialStep['order'],
+            'id' => $tutorialStep['id'],
         ];
 
         return $tutorial + $position;
+    }
+
+    /**
+     * Position of a step among the steps enabled in the universe (for "step 3 of 12" and the progress bar).
+     *
+     * @return array{position: int, total: int}
+     */
+    private function stepPosition(int $order, int $universe): array
+    {
+        $row = $this->db->selectSingle("SELECT COUNT(*) AS total, COALESCE(SUM(t.`order` <= :order), 0) AS position
+            FROM %%TUTORIALS%% t
+            LEFT JOIN %%TUTORIAL_UNIVERSE%% tu ON tu.`tutorialID` = t.`id` AND tu.`universe` = :universe AND tu.`enabled` = 0
+            WHERE t.`enabled` = 1 AND tu.`id` IS NULL;", [
+            ':order' => $order,
+            ':universe' => $universe,
+        ]);
+
+        return ['position' => (int) ($row['position'] ?? 0), 'total' => (int) ($row['total'] ?? 0)];
     }
 
     /**
@@ -206,7 +218,7 @@ class TutorialUtil
 
         $sql = "UPDATE %%USERS_TUTORIAL%% SET `skipped` = 1 WHERE `userID` = :userID AND `tutorialID` = :tutorialID";
         $db->update($sql, [
-            ':userID'     => $USER['id'],
+            ':userID' => $USER['id'],
             ':tutorialID' => $tutorialStep['id'],
         ]);
     }
@@ -324,37 +336,95 @@ class TutorialUtil
     }
 
     /**
-     * Returns the current tutorial step for the given user (optionally with its 1-based position and total enabled count).
+     * Returns the current tutorial step for the given user
      *
      * @param integer $userID
      * @param integer $universe
-     * @param bool $withPosition include _position and _total in the same query
      * @return array<mixed>
      */
-    private function getCurrentStep(int $userID, int $universe, bool $withPosition = false): array
+    private function getCurrentStep(int $userID, int $universe): array
     {
         /**
          * @var Database
          */
         $db = $this->db;
 
-        $extra = $withPosition
-            ? ", ut.`claimed` AS _claimed,
-                (SELECT COUNT(*) FROM %%TUTORIALS%% t2 LEFT JOIN %%TUTORIAL_UNIVERSE%% tu2 ON tu2.`tutorialID` = t2.`id` AND tu2.`universe` = :universe AND tu2.`enabled` = 0 WHERE t2.`enabled` = 1 AND tu2.`id` IS NULL) AS _total,
-                (SELECT COUNT(*) FROM %%TUTORIALS%% t3 LEFT JOIN %%TUTORIAL_UNIVERSE%% tu3 ON tu3.`tutorialID` = t3.`id` AND tu3.`universe` = :universe AND tu3.`enabled` = 0 WHERE t3.`enabled` = 1 AND tu3.`id` IS NULL AND t3.`order` <= t.`order`) AS _position"
-            : ", ut.`claimed` AS _claimed";
-
-        $sql = "SELECT t.*{$extra} FROM %%USERS_TUTORIAL%% ut
+        $sql = "SELECT t.* FROM %%USERS_TUTORIAL%% ut
             JOIN %%TUTORIALS%% t ON t.`id` = ut.`tutorialID`
             LEFT JOIN %%TUTORIAL_UNIVERSE%% tu ON tu.`tutorialID` = t.`id` AND tu.`universe` = :universe AND tu.`enabled` = 0
             WHERE ut.`userID` = :userID AND ut.`completed` = 0 AND ut.`skipped` = 0 
               AND t.`enabled` = 1 AND tu.`id` IS NULL
-            ORDER BY t.`order` LIMIT 1;";
+            ORDER BY t.`order`;";
         $tutorialStep = $db->selectSingle($sql, [
-            ':userID'   => $userID,
+            ':userID' => $userID,
             ':universe' => $universe,
         ]);
 
-        return is_array($tutorialStep) ? $tutorialStep : [];
+        if (!is_array($tutorialStep)) {
+            return [];
+        }
+
+        return $this->advancePastSkippedSteps($tutorialStep, $userID, $universe);
+    }
+
+    /**
+     * On the new-economy path, auto-skip tutorial steps that still ask the
+     * player to recruit officers or spend the closed currency, then return
+     * the next remaining step (or none).
+     *
+     * @param array<string, mixed> $tutorialStep
+     * @return array<string, mixed>
+     */
+    private function advancePastSkippedSteps(array $tutorialStep, int $userID, int $universe): array
+    {
+        $policy = new NewEconomyContentPolicy();
+        $guard = 0;
+        while ($tutorialStep !== [] && $this->shouldSkipTutorialStep($policy, $tutorialStep, $universe) && $guard < 50) {
+            $guard++;
+            $this->db->update(
+                "UPDATE %%USERS_TUTORIAL%% SET `skipped` = 1 WHERE `userID` = :userID AND `tutorialID` = :tutorialID",
+                [
+                    ':userID' => $userID,
+                    ':tutorialID' => $tutorialStep['id'],
+                ],
+            );
+            $sql = "SELECT t.* FROM %%USERS_TUTORIAL%% ut
+                JOIN %%TUTORIALS%% t ON t.`id` = ut.`tutorialID`
+                LEFT JOIN %%TUTORIAL_UNIVERSE%% tu ON tu.`tutorialID` = t.`id` AND tu.`universe` = :universe AND tu.`enabled` = 0
+                WHERE ut.`userID` = :userID AND ut.`completed` = 0 AND ut.`skipped` = 0
+                  AND t.`enabled` = 1 AND tu.`id` IS NULL
+                ORDER BY t.`order`;";
+            $next = $this->db->selectSingle($sql, [
+                ':userID' => $userID,
+                ':universe' => $universe,
+            ]);
+            $tutorialStep = is_array($next) ? $next : [];
+        }
+
+        return $tutorialStep;
+    }
+
+    /**
+     * @param array<string, mixed> $step
+     */
+    private function shouldSkipTutorialStep(NewEconomyContentPolicy $policy, array $step, int $universe): bool
+    {
+        $key = (string) ($step['translation_key'] ?? '');
+        $haystacks = [$key, (string) ($step['name'] ?? ''), (string) ($step['title'] ?? '')];
+        $LNG = $this->state->LNG ?? null;
+        if (is_object($LNG) && method_exists($LNG, 'applyNewEconomyOverlay')) {
+            $LNG->applyNewEconomyOverlay($universe);
+        }
+        if ($LNG instanceof \ArrayAccess || is_array($LNG)) {
+            $haystacks[] = (string) (($LNG['tutorial_title'][$key] ?? ''));
+            $haystacks[] = (string) (($LNG['tutorial_text'][$key] ?? ''));
+        }
+        foreach ($haystacks as $text) {
+            if ($text !== '' && $policy->shouldSkip($universe, $text)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

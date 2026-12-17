@@ -1,5 +1,7 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
 namespace App\Game\Missions;
 
 use App\Game\Enum\MessageType;
@@ -12,6 +14,9 @@ use App\Game\BattleEngine\BattleHandler;
  */
 trait SpyMissionSupport
 {
+    /** @var array<string, int|float> */
+    private array $spyStackAttack = [];
+
     /**
      * Chance (percent, at most 100) that the target shoots the probes down. OGame rule
      * (https://ogame.fandom.com/wiki/Counterespionage): 2^(t-s) * probes * ships_and_defenses_on_target * 0.0025,
@@ -35,8 +40,8 @@ trait SpyMissionSupport
         $battleHandler = new BattleHandler(false, $this->db, $this->configs, $this->state);
 
         $capacityNeeded = $battleHandler->calculateMinCapacity([
-            'metal'     => getNumber($target[$e->column(RESOURCE_METAL)]),
-            'crystal'   => getNumber($target[$e->column(RESOURCE_CRYSTAL)]),
+            'metal' => getNumber($target[$e->column(RESOURCE_METAL)]),
+            'crystal' => getNumber($target[$e->column(RESOURCE_CRYSTAL)]),
             'deuterium' => getNumber($target[$e->column(RESOURCE_DEUT)]),
         ]);
         $smallCargoNeeded = ceil($capacityNeeded / $e->capacity(SHIP_SMALL_CARGO));
@@ -79,6 +84,13 @@ trait SpyMissionSupport
         // ships
         if (isset($spyData[200])) {
             foreach ($spyData[200] as $elementID => $amount) {
+                if (isset($this->spyStackAttack[$elementID])) {
+                    $dangerValue += $this->spyStackAttack[$elementID] * $amount;
+                    continue;
+                }
+                if (!is_numeric($elementID)) {
+                    continue;
+                }
                 $dangerValue += $e->combat($elementID)->attack * $amount;
             }
         }
@@ -86,6 +98,13 @@ trait SpyMissionSupport
         // defence
         if (isset($spyData[400])) {
             foreach ($spyData[400] as $elementID => $amount) {
+                if (isset($this->spyStackAttack[$elementID])) {
+                    $dangerValue += $this->spyStackAttack[$elementID] * $amount;
+                    continue;
+                }
+                if (!is_numeric($elementID)) {
+                    continue;
+                }
                 if (
                     !($elementID == INTERCEPTOR_MISSILE)
                     and !($elementID == INTERPLANETARY_MISSILE)

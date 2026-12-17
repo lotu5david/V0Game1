@@ -1,5 +1,7 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
 /**
  *  2Moons
  *   by Jan-Otto Kröpke 2009-2016
@@ -19,6 +21,7 @@ namespace App\Game\Missions;
 
 use App\Game\Enum\MessageType;
 use App\Game\Core\Log;
+use App\Game\Core\UniverseRuleset;
 
 /**
  * Mission "transport" (3): delivers the cargo to the target planet (own or foreign) and flies home empty.
@@ -28,7 +31,7 @@ class MissionCaseTransport extends MissionFunctions implements MissionInterface
     public function __construct($Fleet, \App\Game\Core\Database $db, \App\Game\Core\ConfigRegistry $configs, \App\Game\Core\Singleton $state)
     {
         parent::__construct($db, $configs, $state);
-        $this->_fleet = $Fleet;
+        $this->_fleet	= $Fleet;
     }
 
     /**
@@ -58,8 +61,8 @@ class MissionCaseTransport extends MissionFunctions implements MissionInterface
 
         $sql = 'SELECT `name` FROM %%PLANETS%% WHERE `id` = :planetId;';
 
-        $startPlanetName = $db->selectSingle($sql, [
-            ':planetId' => $this->_fleet['start_id'],
+        $startPlanetName	= $db->selectSingle($sql, [
+            ':planetId'	=> $this->_fleet['start_id'],
         ], 'name');
 
         $targetPlanetName = $targetPlanet ? (string) $targetPlanet['name'] : null;
@@ -93,7 +96,7 @@ class MissionCaseTransport extends MissionFunctions implements MissionInterface
         $db = $this->db;
         $sql = 'SELECT `id_planet`, `galaxy`, `system`, `planet` FROM %%USERS%% WHERE `id` = :id;';
         $originUser = $db->selectSingle($sql, [
-            ':id' => $this->_fleet['owner'],
+            ':id'	=> $this->_fleet['owner'],
         ]);
 
         $this->UpdateFleet('start_id', $originUser['id_planet']);
@@ -109,9 +112,9 @@ class MissionCaseTransport extends MissionFunctions implements MissionInterface
      */
     private function reportDelivery(string|false|null $startPlanetName, string $targetPlanetName): void
     {
-        $LNG = $this->getLanguage(null, $this->_fleet['owner']);
+        $LNG			= $this->getLanguage(null, $this->_fleet['owner']);
 
-        $Message = $LNG->format(
+        $Message		= $LNG->format(
             'sys_tran_mess_owner',
             $startPlanetName,
             GetStartAddressLink($this->_fleet, ''),
@@ -125,6 +128,9 @@ class MissionCaseTransport extends MissionFunctions implements MissionInterface
             $this->viewHelpers()->prettyNumber($this->_fleet['resource_deuterium']),
             $LNG['tech'][RESOURCE_DEUT],
         );
+        if (UniverseRuleset::for((int) ($this->_fleet['universe'] ?? 0))->hasNewEconomy()) {
+            $Message .= '，' . ($LNG['tech'][RESOURCE_SILICA] ?? '硅尘') . ' ' . $this->viewHelpers()->prettyNumber($this->_fleet['resource_silica'] ?? 0);
+        }
 
         $this->playerMessenger()->sendMessage(
             $this->_fleet['owner'],
@@ -150,8 +156,8 @@ class MissionCaseTransport extends MissionFunctions implements MissionInterface
      */
     private function notifyReceiver(string|false|null $startPlanetName, string $targetPlanetName): void
     {
-        $LNG = $this->getLanguage(null, $this->_fleet['target_owner']);
-        $Message = $LNG->format(
+        $LNG			= $this->getLanguage(null, $this->_fleet['target_owner']);
+        $Message        = $LNG->format(
             'sys_tran_mess_user',
             $startPlanetName,
             GetStartAddressLink($this->_fleet, ''),
@@ -164,16 +170,22 @@ class MissionCaseTransport extends MissionFunctions implements MissionInterface
             $this->viewHelpers()->prettyNumber($this->_fleet['resource_deuterium']),
             $LNG['tech'][RESOURCE_DEUT],
         );
+        if (UniverseRuleset::for((int) ($this->_fleet['universe'] ?? 0))->hasNewEconomy()) {
+            $Message .= '，' . ($LNG['tech'][RESOURCE_SILICA] ?? '硅尘') . ' ' . $this->viewHelpers()->prettyNumber($this->_fleet['resource_silica'] ?? 0);
+        }
 
         $new = [];
 
-        $new['startPlanet'] = $this->_fleet['start_id'];
-        $new['startPlanetName'] = $startPlanetName;
-        $new['metal'] = $this->_fleet['resource_metal'];
-        $new['crystal'] = $this->_fleet['resource_crystal'];
-        $new['deuterium'] = $this->_fleet['resource_deuterium'];
-        $new['targetPlanet'] = $this->_fleet['end_id'];
-        $new['targetPlanetName'] = $targetPlanetName;
+        $new['startPlanet'] 		= $this->_fleet['start_id'];
+        $new['startPlanetName']	 	= $startPlanetName;
+        $new['metal'] 				= $this->_fleet['resource_metal'];
+        $new['crystal'] 			= $this->_fleet['resource_crystal'];
+        $new['deuterium'] 			= $this->_fleet['resource_deuterium'];
+        if (UniverseRuleset::for((int) ($this->_fleet['universe'] ?? 0))->hasNewEconomy()) {
+            $new['silica'] = $this->_fleet['resource_silica'] ?? 0;
+        }
+        $new['targetPlanet'] 		= $this->_fleet['end_id'];
+        $new['targetPlanetName'] 	= $targetPlanetName;
 
 
         $LOG = new Log($this->db, $this->configs, $this->state, 5);
@@ -210,13 +222,13 @@ class MissionCaseTransport extends MissionFunctions implements MissionInterface
      */
     public function ReturnEvent()
     {
-        $LNG = $this->getLanguage(null, $this->_fleet['owner']);
-        $sql = 'SELECT `name` FROM %%PLANETS%% WHERE `id` = :planetId;';
-        $planetName = $this->db->selectSingle($sql, [
-            ':planetId' => $this->_fleet['start_id'],
+        $LNG		= $this->getLanguage(null, $this->_fleet['owner']);
+        $sql		= 'SELECT `name` FROM %%PLANETS%% WHERE `id` = :planetId;';
+        $planetName	= $this->db->selectSingle($sql, [
+            ':planetId'	=> $this->_fleet['start_id'],
         ], 'name');
 
-        $Message = $LNG->format('sys_tran_mess_back', $planetName, GetStartAddressLink($this->_fleet, ''));
+        $Message	= $LNG->format('sys_tran_mess_back', $planetName, GetStartAddressLink($this->_fleet, ''));
 
         $this->playerMessenger()->sendMessage(
             $this->_fleet['owner'],

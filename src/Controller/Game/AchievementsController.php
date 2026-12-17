@@ -1,5 +1,9 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
+
+
 /**
  *
  * For the full copyright and license information, please view the LICENSE
@@ -14,6 +18,7 @@
 namespace App\Controller\Game;
 
 use App\Game\Core\Achievement;
+use App\Game\Economy\NewEconomyContentPolicy;
 use App\Routing\GameRoute;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -31,8 +36,8 @@ class AchievementsController extends AbstractGameController
         $USER = $this->state->USER;
         $LNG = $this->state->LNG;
 
-        $allAchievements = $this->achievement()->getAchievementList();
-        $userAchievements = $this->achievement()->getUserAchievements($USER['id']);
+        $allAchievements    = $this->achievement()->getAchievementList();
+        $userAchievements   = $this->achievement()->getUserAchievements($USER['id']);
 
         // unlock date per achievement id
         $unlocked = [];
@@ -40,10 +45,22 @@ class AchievementsController extends AbstractGameController
             $unlocked[(int) $userAchievement['achievementID']] = (int) $userAchievement['date'];
         }
 
+        $universe = (int) $USER['universe'];
+        if (method_exists($LNG, 'applyNewEconomyOverlay')) {
+            $LNG->applyNewEconomyOverlay($universe);
+        }
+        $policy = new NewEconomyContentPolicy();
+
         $achievements = [];
         foreach ($allAchievements as $achievement) {
             $id = (int) $achievement['id'];
             if (in_array($id, NOT_IMPLEMENTED_ACHIEVEMENTS)) {
+                continue;
+            }
+            $name = (string) ($LNG['Achievement_names'][$id] ?? $LNG['Achievement_names'][(string) $id] ?? '');
+            $text = (string) ($LNG['Achievement_text'][$id] ?? $LNG['Achievement_text'][(string) $id] ?? '');
+            $key = (string) ($achievement['key'] ?? $achievement['translation_key'] ?? '');
+            if ($policy->shouldSkip($universe, $name) || $policy->shouldSkip($universe, $text) || $policy->shouldSkip($universe, $key)) {
                 continue;
             }
             $date = $unlocked[$id] ?? 0;
@@ -56,9 +73,9 @@ class AchievementsController extends AbstractGameController
         $unlockedCount = count(array_filter($achievements, static fn(array $a): bool => $a['unlocked']));
 
         return $this->render('game/page.achievements.default.html.twig', [
-            'achievements'  => $achievements,
-            'unlockedCount' => $unlockedCount,
-            'totalCount'    => count($achievements),
+            'achievements'          => $achievements,
+            'unlockedCount'         => $unlockedCount,
+            'totalCount'            => count($achievements),
         ]);
     }
 }

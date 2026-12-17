@@ -24,10 +24,7 @@ class AccountLinks
         }
 
         $users = [];
-        foreach ($this->db->select('SELECT `id`, `user_lastip`, `ally_id` FROM %%USERS%% WHERE `id` IN (:a, :b);', [
-            ':a' => $a,
-            ':b' => $b,
-        ]) as $row) {
+        foreach ($this->db->select('SELECT `id`, `user_lastip`, `ally_id` FROM %%USERS%% WHERE `id` IN (:a, :b);', [':a' => $a, ':b' => $b]) as $row) {
             $users[(int) $row['id']] = $row;
         }
         if (!isset($users[$a], $users[$b])) {
@@ -39,7 +36,17 @@ class AccountLinks
             return true;
         }
 
-        if ($this->inSameMultiGroup($a, $b) || $this->sharedDevice($a, $b)) {
+        $multi = $this->db->selectSingle(
+            'SELECT count(*) as anz FROM %%MULTI_TO_USERS%% x JOIN %%MULTI_TO_USERS%% y ON y.`multiID` = x.`multiID`
+            WHERE x.`userID` = :a AND y.`userID` = :b;',
+            [':a' => $a, ':b' => $b],
+            'anz',
+        );
+        if ($multi > 0) {
+            return true;
+        }
+
+        if ($this->sharedDevice($a, $b)) {
             return true;
         }
 
@@ -51,29 +58,14 @@ class AccountLinks
             return true;
         }
 
-        return $this->areBuddies($a, $b);
-    }
-
-    /** Whether both accounts belong to the same multi-account group. */
-    private function inSameMultiGroup(int $a, int $b): bool
-    {
-        return $this->db->selectSingle(
-            'SELECT count(*) as anz FROM %%MULTI_TO_USERS%% x JOIN %%MULTI_TO_USERS%% y ON y.`multiID` = x.`multiID`
-            WHERE x.`userID` = :a AND y.`userID` = :b;',
-            [':a' => $a, ':b' => $b],
-            'anz',
-        ) > 0;
-    }
-
-    /** Whether a buddy entry exists between the two accounts. */
-    private function areBuddies(int $a, int $b): bool
-    {
-        return $this->db->selectSingle(
+        $buddy = $this->db->selectSingle(
             'SELECT count(*) as anz FROM %%BUDDY%%
             WHERE (`sender` = :a AND `owner` = :b) OR (`sender` = :b AND `owner` = :a);',
             [':a' => $a, ':b' => $b],
             'anz',
-        ) > 0;
+        );
+
+        return $buddy > 0;
     }
 
     /**

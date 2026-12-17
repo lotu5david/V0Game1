@@ -31,13 +31,13 @@ use Twig\TwigFunction;
 final class GameExtension extends AbstractExtension implements GlobalsInterface
 {
     public function __construct(
-        private readonly GameConfig     $config,
-        private readonly LanguagePacks  $languagePacks,
+        private readonly GameConfig $config,
+        private readonly LanguagePacks $languagePacks,
         private readonly RuntimeContext $runtime,
-        private readonly CspNonce       $nonce,
+        private readonly CspNonce $nonce,
         // debug (dev): scan the files on every request, so an edited module is versioned at once
         #[Autowire('%kernel.debug%')]
-        private readonly bool           $debug = true,
+        private readonly bool $debug = true,
     ) {}
 
     /**
@@ -85,7 +85,7 @@ final class GameExtension extends AbstractExtension implements GlobalsInterface
     public function modulePreload(array $entries): Markup
     {
         $map = $this->moduleMap();
-        $imports = $map['imports'];
+        $imports = json_decode($map['json'], true)['imports'] ?? [];
         $skip = [];
         foreach ($entries as $entry) {
             $skip['./scripts/' . ltrim($entry, '/')] = true;
@@ -112,10 +112,10 @@ final class GameExtension extends AbstractExtension implements GlobalsInterface
     }
 
     /**
-     * The import map JSON, decoded imports array, and the static import graph (`./scripts/<file>` => the files it
-     * imports statically), built once per process and, outside debug, cached in var/game/cache.importmap.php (see importMap()).
+     * The import map JSON and the static import graph (`./scripts/<file>` => the files it imports statically), built
+     * once per process and, outside debug, cached in var/game/cache.importmap.php (see importMap()).
      *
-     * @return array{json: string, imports: array<string, string>, graph: array<string, list<string>>}
+     * @return array{json: string, graph: array<string, list<string>>}
      */
     private function moduleMap(): array
     {
@@ -129,12 +129,8 @@ final class GameExtension extends AbstractExtension implements GlobalsInterface
         $key = $this->debug ? null : $this->importMapKey($root);
         if ($key !== null && is_file($cacheFile)) {
             $cached = include $cacheFile;
-            if (is_array($cached) && ($cached['key'] ?? null) === $key && is_string($cached['json'] ?? null) && is_array($cached['imports'] ?? null) && is_array($cached['graph'] ?? null)) {
-                return $map = [
-                    'json'    => $cached['json'],
-                    'imports' => $cached['imports'],
-                    'graph'   => $cached['graph'],
-                ];
+            if (is_array($cached) && ($cached['key'] ?? null) === $key && is_string($cached['json'] ?? null) && is_array($cached['graph'] ?? null)) {
+                return $map = ['json' => $cached['json'], 'graph' => $cached['graph']];
             }
         }
 
@@ -154,18 +150,13 @@ final class GameExtension extends AbstractExtension implements GlobalsInterface
 
         $json = json_encode(['imports' => $imports], JSON_UNESCAPED_SLASHES | JSON_HEX_TAG);
         if ($key !== null) {
-            SafeFile::write($cacheFile, '<?php return ' . var_export([
-                'key'     => $key,
-                'json'    => $json,
-                'imports' => $imports,
-                'graph'   => $graph,
-            ], true) . ';');
+            SafeFile::write($cacheFile, '<?php return ' . var_export(['key' => $key, 'json' => $json, 'graph' => $graph], true) . ';');
             if (function_exists('opcache_invalidate')) {
                 opcache_invalidate($cacheFile, true);
             }
         }
 
-        return $map = ['json' => $json, 'imports' => $imports, 'graph' => $graph];
+        return $map = ['json' => $json, 'graph' => $graph];
     }
 
     /**

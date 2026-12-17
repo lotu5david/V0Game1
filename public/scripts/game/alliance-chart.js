@@ -81,27 +81,21 @@ async function drawChart(canvas, data) {
 onPage(import.meta.url, () => {
   const el = document.getElementById('alliance-chart-data');
   const canvas = document.getElementById('allianceChart');
-  const button = document.getElementById('alliance-chart-open');
-  if (!el || !canvas || !button) {
+  if (!el || !canvas) {
     return;
   }
   const data = JSON.parse(el.textContent);
-  const preview = document.getElementById('alliance-chart-preview');
-  const wrap = document.getElementById('alliance-chart-canvas');
   let chart = null;
-  // Chart.js is fetched and the chart built only when the player opens the interactive view
-  const openChart = () => {
-    if (chart) {
-      return;
+  // Chart.js is fetched and the chart built only when it comes near the viewport
+  const observer = new IntersectionObserver((entries) => {
+    if (entries.some((entry) => entry.isIntersecting)) {
+      observer.disconnect();
+      drawChart(canvas, data).then((drawn) => { chart = drawn; });
     }
-    preview?.setAttribute('hidden', '');
-    wrap?.removeAttribute('hidden');
-    button.setAttribute('hidden', '');
-    drawChart(canvas, data).then((drawn) => { chart = drawn; });
-  };
-  button.addEventListener('click', openChart);
+  }, { rootMargin: '200px' });
+  observer.observe(canvas.parentNode);
   return () => {
-    button.removeEventListener('click', openChart);
+    observer.disconnect();
     chart?.destroy();
   };
 });

@@ -1,0 +1,413 @@
+/*
+ * New-economy top resource bar: slim utility chrome + six equal glass tiles.
+ * Overrides official .topbar / .resources / .resource* from game.css.
+ * Structure only — no third-party art or trademarks.
+ */
+
+:root {
+  /* taller than official single-row bar; ui.js ResizeObserver keeps --topbar-h exact */
+  --topbar-h: 7.25rem;
+  --res-tile-gap: 0.5rem;
+  --res-tile-pad-y: 0.5rem;
+  --res-tile-pad-x: 0.25rem;
+  --res-tile-radius: 0.45rem;
+  --res-tile-bg: color-mix(in oklab, var(--theme-raised, #1a2230) 78%, transparent);
+  --res-tile-border: color-mix(in oklab, var(--theme-line-strong, #3a4a66) 70%, transparent);
+  --res-tile-hover: color-mix(in oklab, var(--theme-raised, #243044) 88%, transparent);
+  --res-deficit: var(--theme-warn, #f0b84c);
+}
+
+.topbar {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 0.45rem;
+  block-size: auto;
+  min-block-size: 0;
+  padding-block: 0.45rem calc(0.45rem + env(safe-area-inset-top, 0px) * 0);
+  padding-block-start: calc(0.4rem + env(safe-area-inset-top, 0px));
+  padding-block-end: 0.5rem;
+  white-space: normal;
+}
+
+.topbar-chrome {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4, 1rem);
+  min-block-size: 2.5rem;
+  white-space: nowrap;
+}
+
+.topbar-chrome .brand,
+.topbar-chrome .planet-switch,
+.topbar-chrome .menu-btn {
+  flex: none;
+}
+
+.topbar-chrome .planet-switch {
+  inline-size: var(--planet-switch-w, 12rem);
+}
+
+.topbar-chrome .topbar-tools {
+  margin-inline-start: auto;
+}
+
+.topbar-chrome .relief-countdown {
+  margin-inline-start: var(--space-2, 0.5rem);
+  font-size: var(--fs-xs, 0.75rem);
+}
+
+/* Left server clock + right utility icon buttons (layout only). */
+.topbar-chrome .server-clock {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: none;
+  min-block-size: 28px;
+  padding: 0 0.5rem;
+  border: 1px solid color-mix(in oklab, #fff 17%, transparent);
+  border-radius: 2px;
+  color: #cbd5e1;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+}
+
+.topbar-chrome .server-clock .icon {
+  flex: none;
+  inline-size: 0.95rem;
+  block-size: 0.95rem;
+  opacity: 0.85;
+}
+
+.topbar-chrome .server-clock .clock {
+  padding-inline-start: 0;
+  color: inherit;
+  font-size: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.topbar-chrome .topbar-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.topbar-chrome .topbar-tools .icon-btn {
+  inline-size: 28px;
+  block-size: 28px;
+  min-inline-size: 28px;
+  min-block-size: 28px;
+  border-radius: 2px;
+  border-color: color-mix(in oklab, #fff 17%, transparent);
+  color: #cbd5e1;
+}
+
+.topbar-chrome .topbar-tools .icon-btn[aria-current="page"] {
+  color: #e2e8f0;
+  border-color: color-mix(in oklab, #74d4ff 40%, transparent);
+  background: color-mix(in oklab, #0f172b 35%, transparent);
+}
+
+.topbar-chrome .search-btn {
+  min-block-size: 28px;
+  block-size: 28px;
+  border-radius: 2px;
+}
+
+.topbar-chrome .account-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-block-size: 28px;
+  padding: 0 0.35rem 0 0.5rem;
+  border: 1px solid color-mix(in oklab, #fff 17%, transparent);
+  border-radius: 2px;
+  background: transparent;
+  color: #e2e8f0;
+  cursor: pointer;
+}
+
+.topbar-chrome .account-chip:hover,
+.topbar-chrome .account-chip:focus-visible {
+  border-color: color-mix(in oklab, #74d4ff 45%, transparent);
+}
+
+.topbar-chrome .account-chip .account-chip__name {
+  max-inline-size: 8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.75rem;
+  line-height: 1;
+}
+
+.topbar-chrome .account-chip .avatar {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  border-radius: 50%;
+  object-fit: cover;
+  font-size: 0.55rem;
+}
+
+.topbar-chrome .account-chip .icon {
+  inline-size: 0.8rem;
+  block-size: 0.8rem;
+  opacity: 0.8;
+}
+
+/* Six equal glass tiles across the content width */
+.topbar > .resources {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--res-tile-gap);
+  align-items: stretch;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 0;
+  inline-size: 100%;
+  order: unset;
+  flex-basis: auto;
+}
+
+.topbar > .resources > .resource {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  flex: unset;
+  inline-size: auto;
+  min-inline-size: 0;
+  min-block-size: 3.625rem; /* ~58px band */
+  padding: var(--res-tile-pad-y) var(--res-tile-pad-x);
+  border: 1px solid var(--res-tile-border);
+  border-radius: var(--res-tile-radius);
+  background: var(--res-tile-bg);
+  backdrop-filter: blur(8px) saturate(1.15);
+  box-shadow: inset 0 1px 0 color-mix(in oklab, #fff 6%, transparent);
+  cursor: default;
+  outline-offset: 2px;
+  text-align: center;
+  transition: background var(--t-fast, 120ms) var(--ease, ease), border-color var(--t-fast, 120ms) var(--ease, ease);
+}
+
+.topbar > .resources > .resource + .resource {
+  border-inline-start-color: var(--res-tile-border);
+}
+
+.topbar > .resources > .resource:hover,
+.topbar > .resources > .resource:focus-visible {
+  background: var(--res-tile-hover);
+  border-color: color-mix(in oklab, var(--theme-accent, #6ec8ff) 45%, var(--res-tile-border));
+}
+
+.topbar > .resources > .resource:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--theme-accent, #9fd6ff) 70%, transparent);
+}
+
+.resource__line {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  line-height: 1.2;
+}
+
+.topbar > .resources .resource__icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.topbar > .resources .resource__icon img {
+  inline-size: 1.15rem;
+  block-size: 1.15rem;
+  object-fit: contain;
+}
+
+.topbar > .resources .resource__icon--placeholder {
+  inline-size: 1.15rem;
+  block-size: 1.15rem;
+  font-size: 0.62rem;
+}
+
+.topbar > .resources .resource__name {
+  display: inline;
+  grid-column: unset;
+  color: #fff;
+  font-size: var(--fs-xs, 0.75rem);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topbar > .resources .resource__value {
+  display: block;
+  max-inline-size: 100%;
+  color: #fff;
+  font: 600 var(--fs-md, 0.95rem) / 1.25 var(--theme-font-mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+}
+
+.topbar > .resources .resource__value--short {
+  display: none;
+}
+
+.topbar > .resources .resource__value--deficit,
+.topbar > .resources .resource__value.resource__value--deficit {
+  color: var(--res-deficit);
+}
+
+/* ticker.js may mark a full warehouse with colorNegative; keep stock amounts white */
+.topbar > .resources .resource__value.colorNegative:not(.resource__value--deficit),
+.topbar > .resources .resource__value.res_current_warn:not(.resource__value--deficit),
+.topbar > .resources .resource__value.res_current_max:not(.resource__value--deficit) {
+  color: #fff !important;
+}
+
+/* Cap / rate / fill bar stay out of the tile (hidden nodes may remain for ticker.js) */
+.topbar > .resources .resource__rate,
+.topbar > .resources .resource__bar,
+.topbar > .resources .resource__max,
+.topbar > .resources .resource__max--short,
+.topbar > .resources .resource__body > .resource__max {
+  display: none !important;
+}
+
+/* Compact two-line tip content (host bubble uses #tooltip / .tip) */
+.resource-tip {
+  display: grid;
+  gap: 0.15rem;
+  font-size: 0.7rem;
+  line-height: 1.35;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.resource-tip__row {
+  display: block;
+}
+
+/* ------------------------------------------------------------------------------------ responsive */
+
+@media (max-width: 90rem) {
+  :root { --planet-switch-w: 10rem; }
+}
+
+@media (max-width: 75rem) {
+  :root { --planet-switch-w: 9rem; }
+  .topbar-chrome .search-btn kbd { display: none; }
+  .topbar-chrome .account-chip__name { display: none; }
+}
+
+@media (max-width: 60rem) {
+  :root {
+    --topbar-h: 8rem;
+    --topbar-px-l: max(var(--space-3, 0.75rem), env(safe-area-inset-left, 0px));
+    --topbar-px-r: max(var(--space-3, 0.75rem), env(safe-area-inset-right, 0px));
+    --res-tile-gap: 0.3rem;
+    --res-tile-pad-y: 0.4rem;
+  }
+
+  .topbar {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 0.35rem;
+    block-size: auto;
+    padding-inline: var(--topbar-px-l) var(--topbar-px-r);
+    row-gap: 0.35rem;
+  }
+
+  .topbar-chrome {
+    gap: var(--space-2, 0.5rem);
+    min-block-size: 2.4rem;
+  }
+
+  .topbar-chrome .menu-btn { display: none; } /* tab bar owns menu on phones */
+  .topbar-chrome .planet-switch {
+    flex: 1 1 auto;
+    inline-size: auto;
+    min-inline-size: 0;
+  }
+
+  .topbar-chrome .server-clock { display: none; }
+  .topbar-chrome .topbar-tools { gap: var(--space-1, 0.25rem); }
+  .topbar-chrome .search-btn {
+    inline-size: 28px;
+    block-size: 28px;
+    min-block-size: 28px;
+    padding: 0;
+    justify-content: center;
+    border-color: transparent;
+    background: none;
+  }
+  .topbar-chrome .avatar-btn { display: none; }
+
+  .topbar > .resources {
+    order: unset;
+    flex-basis: auto;
+    margin-inline: 0;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    border: 0;
+  }
+
+  .topbar > .resources > .resource {
+    min-block-size: 3.1rem;
+    padding: var(--res-tile-pad-y) 0.15rem;
+    gap: 0.15rem;
+  }
+
+  .topbar > .resources .resource__name {
+    display: none;
+  }
+
+  .topbar > .resources .resource__icon img,
+  .topbar > .resources .resource__icon--placeholder {
+    inline-size: 1rem;
+    block-size: 1rem;
+  }
+
+  .topbar > .resources .resource__icon--placeholder {
+    font-size: 0.55rem;
+  }
+
+  .topbar > .resources .resource__value {
+    font-size: var(--fs-xs, 0.75rem);
+  }
+
+  .topbar > .resources .resource__value--full {
+    display: none;
+  }
+
+  .topbar > .resources .resource__value--short {
+    display: block;
+  }
+}
+
+@media (max-width: 22rem) {
+  .topbar > .resources .resource__value {
+    font-size: 0.65rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .topbar > .resources > .resource,
+  .topbar > .resources .resource__bar::after {
+    transition: none !important;
+  }
+}

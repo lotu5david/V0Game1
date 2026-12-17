@@ -17,9 +17,9 @@ class PlayerCharts
     use GameUtilities;
 
     public function __construct(
-        protected Database       $db,
+        protected Database $db,
         protected ConfigRegistry $configs,
-        protected Singleton      $state,
+        protected Singleton $state,
     ) {}
 
     /**
@@ -33,215 +33,53 @@ class PlayerCharts
      */
     public function getChartPoints(int $targetUserId, array $USER, int $timespan = TIME_1_WEEK): array
     {
+        $db = $this->db;
+
         $sql = "SELECT * FROM %%STATPOINTS_HISTORY%%
                 WHERE `id_owner` = :userId AND `timestamp` < :timestamp AND `timestamp` > :timespan
                 ORDER BY `timestamp` DESC;";
-        $statpoints = $this->db->select($sql, [
-            ':userId'    => $targetUserId,
+        $statpoints = $db->select($sql, [
+            ':userId' => $targetUserId,
             ':timestamp' => ($targetUserId == $USER['id'] ? $this->state->runtime->timestamp : $this->state->runtime->timestamp - TIME_24_HOURS),
-            ':timespan'  => $this->state->runtime->timestamp - $timespan,
+            ':timespan' => $this->state->runtime->timestamp - $timespan,
         ]);
         $statpoints = array_reverse($statpoints);
 
-        return [
-            'userId' => $targetUserId,
-            'points' => $this->buildPointSeries($statpoints, $targetUserId, $USER),
-            'bars'   => $this->scoreBars($statpoints),
-        ];
-    }
-
-    /**
-     * Compact points-history snapshot for server-rendered sparklines and composition bars: at most 40 samples
-     * on a logarithmic y scale, the target and the viewer's own comparison line, the net change and the latest
-     * composition by points category.
-     *
-     * @param int $targetUserId player shown
-     * @param array<string, mixed> $USER viewing user row
-     * @param int $timespan seconds of history
-     * @return array{hasData: bool, width: int, height: int, points: string, ownPoints: string, hasOwn: bool, days: int, change: float, latestTotal: float, composition: list<array{key: string, value: float, pct: float}>}
-     */
-    public function getSparkline(int $targetUserId, array $USER, int $timespan = TIME_1_MONTH): array
-    {
-        $series = $this->getChartPoints($targetUserId, $USER, $timespan)['points'];
-
-        return $this->buildSparkline($series, (int) $USER['id'] !== $targetUserId, $timespan);
-    }
-
-    /**
-     * Same payload as getSparkline() for an already queried point series (no extra database query).
-     *
-     * @param array<string, list<mixed>> $series point series from getChartPoints()
-     * @param bool $withOwn whether the viewer's comparison line may be included
-     * @param int $timespan seconds of history
-     * @return array{hasData: bool, width: int, height: int, points: string, ownPoints: string, hasOwn: bool, days: int, change: float, latestTotal: float, composition: list<array{key: string, value: float, pct: float}>}
-     */
-    public function getSeriesSparkline(array $series, bool $withOwn, int $timespan = TIME_1_WEEK * 2): array
-    {
-        return $this->buildSparkline($series, $withOwn, $timespan);
-    }
-
-    /**
-     * Builds the compact sparkline payload from a point series.
-     *
-     * @param array<string, list<mixed>> $series point series from getChartPoints()
-     * @param bool $withOwnLine whether the viewer comparison line may be shown
-     * @param int $timespan seconds of history
-     * @return array{hasData: bool, width: int, height: int, points: string, ownPoints: string, hasOwn: bool, days: int, change: float, latestTotal: float, composition: list<array{key: string, value: float, pct: float}>}
-     */
-    private function buildSparkline(array $series, bool $withOwnLine, int $timespan): array
-    {
-        $count = count($series['total']);
-        $empty = [
-            'hasData'     => false, 'width' => 160, 'height' => 36, 'points' => '', 'ownPoints' => '',
-            'hasOwn'      => false, 'days' => (int) round($timespan / TIME_24_HOURS), 'change' => 0.0,
-            'latestTotal' => 0.0, 'composition' => [],
-        ];
-        if ($count < 2) {
-            return $empty;
-        }
-
-        $indexes = $this->sampleIndexes($count, 40);
-        $target = array_map(static fn(int $index): float => (float) ($series['total'][$index] ?? 0), $indexes);
-        $own = array_map(static fn(int $index): float => (float) ($series['ownTotal'][$index] ?? 0), $indexes);
-        [$line, $ownLine, $hasOwn] = $this->sparklineLines($target, $own, $withOwnLine);
-        $last = $count - 1;
-        $latestTotal = max(0.0, (float) ($series['total'][$last] ?? 0));
-
-        return array_replace($empty, [
-            'hasData'     => true,
-            'points'      => $line,
-            'ownPoints'   => $ownLine,
-            'hasOwn'      => $hasOwn,
-            'change'      => round((float) ($series['total'][$last] ?? 0) - (float) ($series['total'][0] ?? 0), 2),
-            'latestTotal' => $latestTotal,
-            'composition' => $this->sparklineComposition($series, $last, $latestTotal),
-        ]);
-    }
-
-    /**
-     * Evenly spaced history indexes including the first and last sample.
-     *
-     * @param int $count number of history points
-     * @param int $maxPoints maximum samples returned
-     * @return list<int>
-     */
-    private function sampleIndexes(int $count, int $maxPoints): array
-    {
-        if ($count <= $maxPoints) {
-            return range(0, $count - 1);
-        }
-
-        $indexes = [];
-        for ($i = 0; $i < $maxPoints; $i++) {
-            $indexes[] = (int) round($i * ($count - 1) / ($maxPoints - 1));
-        }
-
-        return array_values(array_unique($indexes));
-    }
-
-    /**
-     * SVG polyline coordinates for the target history and optionally the viewer's own line (same log scale).
-     *
-     * @param list<float> $target target totals
-     * @param list<float> $own viewer totals at the same samples
-     * @param bool $withOwn whether the own comparison line may be shown
-     * @return array{0: string, 1: string, 2: bool}
-     */
-    private function sparklineLines(array $target, array $own, bool $withOwn): array
-    {
-        $hasOwn = $withOwn && array_filter($own, static fn(float $value): bool => $value > 0) !== [];
-        $values = $hasOwn ? array_merge($target, $own) : $target;
-        $logs = array_map(static fn(float $value): float => log10(max($value, 1.0)), $values);
-        $min = min($logs);
-        $span = max($logs) - $min;
-        $points = static function (array $series) use ($min, $span): string {
-            $count = count($series);
-            $out = [];
-            foreach ($series as $index => $value) {
-                $x = $count <= 1 ? 80.0 : 2.0 + ($index * 156.0 / ($count - 1));
-                $y = $span > 1e-9 ? 33.0 - ((log10(max($value, 1.0)) - $min) / $span * 30.0) : 18.0;
-                $out[] = round($x, 1) . ',' . round($y, 1);
-            }
-
-            return implode(' ', $out);
-        };
-
-        return [$points($target), $hasOwn ? $points($own) : '', $hasOwn];
-    }
-
-    /**
-     * Shares of the latest points by category (build, tech, fleet, defence) of the target history.
-     *
-     * @param array<string, list<mixed>> $series point series from getChartPoints()
-     * @param int $last last index
-     * @param float $total total points at $last
-     * @return list<array{key: string, value: float, pct: float}>
-     */
-    private function sparklineComposition(array $series, int $last, float $total): array
-    {
-        if ($total <= 0) {
-            return [];
-        }
-
-        $composition = [];
-        foreach (['build', 'tech', 'fleet', 'defence'] as $key) {
-            $value = max(0.0, (float) ($series[$key][$last] ?? 0));
-            $composition[] = [
-                'key'   => $key,
-                'value' => $value,
-                'pct'   => round($value / $total * 100, 1),
-            ];
-        }
-
-        return $composition;
-    }
-
-    /**
-     * Builds the chart point series from history rows, hiding categories the viewer lacks spy tech to see.
-     *
-     * @param list<array<string, mixed>> $statpoints history rows, oldest first
-     * @param array<string, mixed> $USER viewing user row
-     * @return array<string, list<mixed>>
-     */
-    private function buildPointSeries(array $statpoints, int $targetUserId, array $USER): array
-    {
-        $points = [
-            'time'      => [],
-            'hoursAgo'  => [],
+        $result = [];
+        $result['userId'] = $targetUserId;
+        $result['points'] = [
+            'time' => [],
+            'hoursAgo' => [],
             'hoursBack' => [],
-            'total'     => [],
-            'build'     => [],
-            'tech'      => [],
-            'fleet'     => [],
-            'defence'   => [],
-            'ownTotal'  => [],
+            'total' => [],
+            'build' => [],
+            'tech' => [],
+            'fleet' => [],
+            'defence' => [],
+            'ownTotal' => [],
         ];
-        $isSelf = $targetUserId == $USER['id'];
-        $ownByTimestamp = $isSelf ? [] : $this->ownRowsAt($statpoints, $USER);
+        $ownByTimestamp = $this->ownRowsAt($statpoints, $USER);
 
         $LNG = $this->state->LNG;
         $viewer = $this->models()->user($USER);
-        $rules = $this->protectionRules();
-        $allowBuild = $rules->spyTechAllowedFor(2, $targetUserId, $viewer);
-        $allowTech = $rules->spyTechAllowedFor(4, $targetUserId, $viewer);
-        $allowFleetDef = $rules->spyTechAllowedFor(6, $targetUserId, $viewer);
         foreach ($statpoints as $row) {
-            $points['time'][] = $this->viewHelpers()->formatDate("M d Y H:i", $row['timestamp'], $USER['timezone']);
-            $points['hoursAgo'][] = $this->formatChartHoursAgo((int) $row['timestamp'], $LNG);
+            $result['points']['time'][] = $this->viewHelpers()->formatDate("M d Y H:i", $row['timestamp'], $USER['timezone']);
+            $result['points']['hoursAgo'][] = $this->formatChartHoursAgo((int) $row['timestamp'], $LNG);
             // exact age in hours for a time-proportional x axis (the snapshots are not evenly spaced)
-            $points['hoursBack'][] = round(max(0, $this->state->runtime->timestamp - (int) $row['timestamp']) / 3600, 2);
-            $points['tech'][] = $allowTech ? $row['tech_points'] : 0;
-            $points['build'][] = $allowBuild ? $row['build_points'] : 0;
-            $points['defence'][] = $allowFleetDef ? $row['defs_points'] : 0;
-            $points['fleet'][] = $allowFleetDef ? $row['fleet_points'] : 0;
-            $points['total'][] = $row['total_points'];
+            $result['points']['hoursBack'][] = round(max(0, $this->state->runtime->timestamp - (int) $row['timestamp']) / 3600, 2);
+            $result['points']['tech'][] = ($this->protectionRules()->spyTechAllowedFor(4, $targetUserId, $viewer) ? $row['tech_points'] : 0);
+            $result['points']['build'][] = ($this->protectionRules()->spyTechAllowedFor(2, $targetUserId, $viewer) ? $row['build_points'] : 0);
+            $result['points']['defence'][] = ($this->protectionRules()->spyTechAllowedFor(6, $targetUserId, $viewer) ? $row['defs_points'] : 0);
+            $result['points']['fleet'][] = ($this->protectionRules()->spyTechAllowedFor(6, $targetUserId, $viewer) ? $row['fleet_points'] : 0);
+            $result['points']['total'][] = $row['total_points'];
 
-            $points['ownTotal'][] = $isSelf
-                ? $row['total_points']
-                : ($ownByTimestamp[$row['timestamp']]['total_points'] ?? 0);
+            $ownStatpoints = $ownByTimestamp[$row['timestamp']] ?? null;
+            $result['points']['ownTotal'][] = $ownStatpoints['total_points'] ?? 0;
         }
 
-        return $points;
+        $result['bars'] = $this->scoreBars($statpoints);
+
+        return $result;
     }
 
     /**
@@ -339,150 +177,13 @@ class PlayerCharts
             $timesAgo[] = $this->formatChartAgo((int) $ts, $LNG, $useDays);
         }
 
-        $usersData = array_values($this->buildMemberDatasets($rows, $timestamps));
+        $usersData = $this->buildMemberDatasets($rows, $timestamps);
 
         return [
             'timesFormated' => $timesFormated,
             'timesAgo'      => $timesAgo,
-            'dataSets'      => $usersData,
-            'members'       => $this->allianceMembersSummary($usersData, $timestamps),
-            'preview'       => $this->alliancePreview($usersData, $timestamps),
+            'dataSets'      => array_values($usersData),
         ];
-    }
-
-    /**
-     * Member growth table rows from the alliance chart datasets: latest points, 7-day delta and share of the
-     * alliance points, highest first.
-     *
-     * @param list<array<string, mixed>> $dataSets member datasets
-     * @param list<int> $timestamps sorted timestamps
-     * @return list<array{label: string, points: int, delta7: int|null, share: float}>
-     */
-    private function allianceMembersSummary(array $dataSets, array $timestamps): array
-    {
-        $since = $this->state->runtime->timestamp - 7 * TIME_24_HOURS;
-        $rows = [];
-        foreach ($dataSets as $dataset) {
-            $points = array_values($dataset['data']);
-            $latest = null;
-            $weekStart = null;
-            foreach ($points as $index => $value) {
-                if ($value === null) {
-                    continue;
-                }
-                $latest = (int) $value;
-                if ($weekStart === null && (int) ($timestamps[$index] ?? 0) >= $since) {
-                    $weekStart = (int) $value;
-                }
-            }
-            if ($latest === null) {
-                continue;
-            }
-            $rows[] = [
-                'label'  => (string) $dataset['label'],
-                'points' => $latest,
-                'delta7' => $weekStart !== null ? $latest - $weekStart : null,
-            ];
-        }
-        $total = array_sum(array_column($rows, 'points'));
-        foreach ($rows as &$row) {
-            $row['share'] = $total > 0 ? round($row['points'] / $total * 100, 1) : 0.0;
-        }
-        unset($row);
-        usort($rows, static fn(array $a, array $b): int => $b['points'] <=> $a['points']);
-
-        return $rows;
-    }
-
-    /**
-     * Compact multi-line SVG preview of the largest alliance members (at most 5 lines, 40 time samples).
-     *
-     * @param list<array<string, mixed>> $dataSets member datasets
-     * @param list<int> $timestamps sorted timestamps
-     * @return array{hasData: bool, width: int, height: int, lines: list<array{label: string, color: string, points: string}>}
-     */
-    private function alliancePreview(array $dataSets, array $timestamps): array
-    {
-        $count = count($timestamps);
-        $empty = [
-            'hasData' => false,
-            'width'   => 320,
-            'height'  => 120,
-            'lines'   => [],
-        ];
-        if ($count < 2 || $dataSets === []) {
-            return $empty;
-        }
-        usort($dataSets, static fn(array $a, array $b): int => (int) (end($b['data']) ?: 0) <=> (int) (end($a['data']) ?: 0));
-        $top = array_slice($dataSets, 0, 5);
-        $indexes = $this->sampleIndexes($count, 40);
-        $values = $this->previewValues($top, $indexes);
-        if ($values === []) {
-            return $empty;
-        }
-        $min = min($values);
-        $span = max($values) - $min;
-        $lines = [];
-        foreach ($top as $dataset) {
-            $lines[] = [
-                'label'  => (string) $dataset['label'],
-                'color'  => (string) $dataset['borderColor'],
-                'points' => $this->previewCoords($dataset['data'], $indexes, $min, $span),
-            ];
-        }
-
-        return [
-            'hasData' => true,
-            'width'   => 320,
-            'height'  => 120,
-            'lines'   => $lines,
-        ];
-    }
-
-    /**
-     * All non-null values of the preview datasets at the sampled indexes.
-     *
-     * @param list<array<string, mixed>> $dataSets preview datasets
-     * @param list<int> $indexes sampled indexes
-     * @return list<float>
-     */
-    private function previewValues(array $dataSets, array $indexes): array
-    {
-        $values = [];
-        foreach ($dataSets as $dataset) {
-            foreach ($indexes as $index) {
-                $value = $dataset['data'][$index] ?? null;
-                if ($value !== null) {
-                    $values[] = (float) $value;
-                }
-            }
-        }
-
-        return $values;
-    }
-
-    /**
-     * SVG polyline coordinates of one preview dataset on a shared linear y scale.
-     *
-     * @param list<int|float|null> $data dataset points
-     * @param list<int> $indexes sampled indexes
-     * @return string space-separated "x,y" pairs
-     */
-    private function previewCoords(array $data, array $indexes, float $min, float $span): string
-    {
-        $coords = [];
-        $last = max(1, count($indexes) - 1);
-        foreach ($indexes as $position => $index) {
-            $value = $data[$index] ?? null;
-            if ($value === null) {
-                continue;
-            }
-            $x = 4.0 + ($position / $last) * 312.0;
-            $y = $span > 1e-9 ? 112.0 - (((float) $value - $min) / $span * 104.0) : 60.0;
-            $coords[] = round($x, 1) . ',' . round($y, 1);
-        }
-
-        return implode(' ', $coords);
     }
 
     /**
@@ -506,9 +207,9 @@ class PlayerCharts
             ORDER BY s.`timestamp`
         ";
         return $db->select($sql, [
-            ':allyId'    => $allyId,
+            ':allyId' => $allyId,
             ':startTime' => $this->state->runtime->timestamp - $timespan,
-            ':now'       => $this->state->runtime->timestamp - TIME_24_HOURS,
+            ':now' => $this->state->runtime->timestamp - TIME_24_HOURS,
         ]);
     }
 
@@ -538,7 +239,7 @@ class PlayerCharts
             $usersData[$uid]['data'][$idx] = (int) $r['total_points'];
         }
 
-        $colors = ['red', 'orange', 'yellow', 'green', 'blue', 'indigo', 'white', 'lightgreen', 'lightblue'];
+        $colors = ['red','orange','yellow','green','blue','indigo','white','lightgreen','lightblue'];
         $i = 0;
         foreach ($usersData as &$u) {
             $u['borderColor'] = $colors[$i % count($colors)];

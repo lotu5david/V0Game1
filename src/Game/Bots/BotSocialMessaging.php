@@ -94,12 +94,12 @@ class BotSocialMessaging
     ];
 
     public function __construct(
-        private readonly Database       $db,
+        private readonly Database $db,
         private readonly ConfigRegistry $configs,
-        private readonly Singleton      $state,
-        private readonly BotPersona     $persona,
-        private readonly BotLog         $botLog,
-        private readonly BotRelations   $relations,
+        private readonly Singleton $state,
+        private readonly BotPersona $persona,
+        private readonly BotLog $botLog,
+        private readonly BotRelations $relations,
     ) {}
 
     /**
@@ -188,16 +188,7 @@ class BotSocialMessaging
                AND um.deleted_at IS NULL AND m.message_deleted IS NULL AND m.message_time <= :minAge
                AND NOT EXISTS (SELECT 1 FROM %%BOT_PLAYERS%% b WHERE b.user_id = m.message_sender)
              ORDER BY m.message_id ASC LIMIT 300;',
-            [
-                ':bot'    => $bot,
-                ':bot2'   => $bot,
-                ':bot3'   => $bot,
-                ':bot4'   => $bot,
-                ':type'   => MessageType::User->value,
-                ':uni'    => $uni,
-                ':last'   => (int) ($ctx['row']['last_message_id'] ?? 0),
-                ':minAge' => $now - 30,
-            ],
+            [':bot' => $bot, ':bot2' => $bot, ':bot3' => $bot, ':bot4' => $bot, ':type' => MessageType::User->value, ':uni' => $uni, ':last' => (int) ($ctx['row']['last_message_id'] ?? 0), ':minAge' => $now - 30],
         );
     }
 
@@ -265,10 +256,10 @@ class BotSocialMessaging
         if ($llm !== null) {
             $parsed = BotPrompts::parseReply($llm, (string) ($ctx['me']['username'] ?? ''));
             $clean = BotPersona::cleanText($parsed['reply'], 400);
-            if (BotPersona::looksBroken($clean, BotDisclosure::admits(self::disclosureOf($ctx)))) {
+            if (BotPersona::looksBroken($clean)) {
                 $this->botLog->log($bot, $uni, 'llm_error', 'reply rejected');
             } else {
-                $text = BotDisclosure::mark($clean, self::disclosureOf($ctx), 400);
+                $text = $clean;
                 $this->recordMood($bot, $senderId, $uni, $parsed['mood']);
             }
         }
@@ -310,15 +301,7 @@ class BotSocialMessaging
                AND ((m.message_sender = :p AND um.user_id = :b) OR (m.message_sender = :b2 AND um.user_id = :p2))
                AND um.deleted_at IS NULL AND m.message_deleted IS NULL
              ORDER BY m.message_id DESC LIMIT 6;',
-            [
-                ':type'   => MessageType::User->value,
-                ':uni'    => $uni,
-                ':before' => $beforeId,
-                ':p'      => $player,
-                ':b'      => $bot,
-                ':b2'     => $bot,
-                ':p2'     => $player,
-            ],
+            [':type' => MessageType::User->value, ':uni' => $uni, ':before' => $beforeId, ':p' => $player, ':b' => $bot, ':b2' => $bot, ':p2' => $player],
         );
         $lines = [];
         foreach (array_reverse($rows) as $row) {
@@ -342,18 +325,10 @@ class BotSocialMessaging
             'SELECT COUNT(*) AS c FROM %%BUDDY%% b
              WHERE ((b.sender = :a AND b.owner = :b) OR (b.sender = :c AND b.owner = :d))
                AND NOT EXISTS (SELECT 1 FROM %%BUDDY_REQUEST%% r WHERE r.id = b.id);',
-            [
-                ':a' => $bot,
-                ':b' => $player,
-                ':c' => $player,
-                ':d' => $bot,
-            ],
+            [':a' => $bot, ':b' => $player, ':c' => $player, ':d' => $bot],
             'c',
         ) > 0;
-        $allies = $db->select('SELECT id, ally_id FROM %%USERS%% WHERE id IN (:a, :b);', [
-            ':a' => $bot,
-            ':b' => $player,
-        ]);
+        $allies = $db->select('SELECT id, ally_id FROM %%USERS%% WHERE id IN (:a, :b);', [':a' => $bot, ':b' => $player]);
         $ally = array_column($allies, 'ally_id', 'id');
         $same = (int) ($ally[$bot] ?? 0) > 0 && (int) ($ally[$bot] ?? 0) === (int) ($ally[$player] ?? -1);
 
@@ -375,10 +350,7 @@ class BotSocialMessaging
         $uni = $ctx['uni'];
         $now = time();
         $from = max((int) $db->selectSingle('SELECT last_threat_check FROM %%BOT_PLAYERS%% WHERE user_id = :bot;', [':bot' => $bot], 'last_threat_check'), $now - 3600);
-        $db->update('UPDATE %%BOT_PLAYERS%% SET last_threat_check = :now WHERE user_id = :bot;', [
-            ':now' => $now,
-            ':bot' => $bot,
-        ]);
+        $db->update('UPDATE %%BOT_PLAYERS%% SET last_threat_check = :now WHERE user_id = :bot;', [':now' => $now, ':bot' => $bot]);
 
         $rows = $db->select(
             'SELECT l.owner, l.mission FROM %%LOG_FLEETS%% l
@@ -386,13 +358,7 @@ class BotSocialMessaging
                AND l.arrival_time > :from AND l.arrival_time <= :now AND l.hasCanceled = 0
                AND NOT EXISTS (SELECT 1 FROM %%BOT_PLAYERS%% b WHERE b.user_id = l.owner)
              ORDER BY l.arrival_time ASC;',
-            [
-                ':bot'  => $bot,
-                ':bot2' => $bot,
-                ':uni'  => $uni,
-                ':from' => $from,
-                ':now'  => $now,
-            ],
+            [':bot' => $bot, ':bot2' => $bot, ':uni' => $uni, ':from' => $from, ':now' => $now],
         );
         $attackers = [];
         foreach ($rows as $row) {
@@ -539,13 +505,13 @@ class BotSocialMessaging
         }
         $parsed = BotPrompts::parseReply($raw, (string) ($ctx['me']['username'] ?? ''));
         $clean = BotPersona::cleanText($parsed['reply'], $max);
-        if (BotPersona::looksBroken($clean, BotDisclosure::admits(self::disclosureOf($ctx)))) {
+        if (BotPersona::looksBroken($clean)) {
             $this->botLog->log((int) $ctx['bot'], (int) $ctx['uni'], 'llm_error', $action . ' rejected');
 
             return null;
         }
 
-        return BotDisclosure::mark($clean, self::disclosureOf($ctx), $max);
+        return $clean;
     }
 
     /** Message subject from the first words of a text (max 30 characters), `$fallback` when empty. */
@@ -650,16 +616,6 @@ class BotSocialMessaging
     public static function systemPrompt(array $ctx, int $maxLen): string
     {
         return BotPrompts::system($ctx, $maxLen);
-    }
-
-    /**
-     * The AI disclosure mode of the bot context (BotDisclosure mode, default `marked`); shared by all social senders.
-     *
-     * @param array<string, mixed> $ctx
-     */
-    public static function disclosureOf(array $ctx): string
-    {
-        return BotDisclosure::normalize($ctx['disclosure'] ?? null);
     }
 
     /** HTML message text to plain text: <br> to newline, tags stripped, entities decoded, cut to `$max` characters. */

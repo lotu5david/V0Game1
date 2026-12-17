@@ -21,9 +21,9 @@ final class AbuseReviewService
     public const REFRESH_DAYS = 30;
 
     public function __construct(
-        private readonly Database         $db,
+        private readonly Database $db,
         private readonly AbuseReportQuery $query,
-        private readonly SuspicionScore   $scorer = new SuspicionScore(),
+        private readonly SuspicionScore $scorer = new SuspicionScore(),
     ) {}
 
     /**
@@ -52,17 +52,28 @@ final class AbuseReviewService
     public function candidates(array $report, int $universe): array
     {
         $pairs = [];
+        $add = function (int $x, int $y, array $signals) use (&$pairs): void {
+            if ($x === $y || $x < 1 || $y < 1) {
+                return;
+            }
+            [$a, $b] = $x < $y ? [$x, $y] : [$y, $x];
+            $key = $a . ':' . $b;
+            $cur = $pairs[$key] ?? ['a' => $a, 'b' => $b, 'signals' => []];
+            foreach (['ip', 'device', 'multi', 'subnet'] as $flag) {
+                $cur['signals'][$flag] = !empty($cur['signals'][$flag]) || !empty($signals[$flag]);
+            }
+            $cur['signals']['multiKnown'] = ($cur['signals']['multiKnown'] ?? true) && ($signals['multiKnown'] ?? true);
+            foreach (['transferNet', 'transferSent', 'skewedTrades', 'trades'] as $number) {
+                $cur['signals'][$number] = max((float) ($cur['signals'][$number] ?? 0), (float) ($signals[$number] ?? 0));
+            }
+            $pairs[$key] = $cur;
+        };
+
         foreach ($report['transfers'] ?? [] as $row) {
-            $this->mergePairSignals($pairs, (int) $row['from'], (int) $row['to'], $row + [
-                'transferNet'  => (float) $row['net'],
-                'transferSent' => (float) $row['sent'],
-            ]);
+            $add((int) $row['from'], (int) $row['to'], $row + ['transferNet' => (float) $row['net'], 'transferSent' => (float) $row['sent']]);
         }
         foreach ($report['trades'] ?? [] as $row) {
-            $this->mergePairSignals($pairs, (int) $row['giver'], (int) $row['receiver'], $row + [
-                'skewedTrades' => !empty($row['outlier']) ? (int) $row['count'] : 0,
-                'trades'       => (int) $row['count'],
-            ]);
+            $add((int) $row['giver'], (int) $row['receiver'], $row + ['skewedTrades' => !empty($row['outlier']) ? (int) $row['count'] : 0, 'trades' => (int) $row['count']]);
         }
         $clusterOf = [];
         foreach ($report['graph'] ?? [] as $index => $cluster) {
@@ -70,7 +81,7 @@ final class AbuseReviewService
                 $clusterOf[(int) $member['id']] = $index;
             }
             $top = $cluster['top'];
-            $this->mergePairSignals($pairs, (int) $top['from'], (int) $top['to'], $this->query->pairLinks($universe, (int) $top['from'], (int) $top['to']));
+            $add((int) $top['from'], (int) $top['to'], $this->query->pairLinks($universe, (int) $top['from'], (int) $top['to']));
         }
 
         foreach ($pairs as $key => $pair) {
@@ -84,37 +95,6 @@ final class AbuseReviewService
     }
 
     /**
-     * Merges one source's signals into the normalized candidate pair entry (a < b).
-     *
-     * @param array<string, array{a: int, b: int, signals: array<string, mixed>}> $pairs
-     * @param array<string, mixed> $signals
-     */
-    private function mergePairSignals(array &$pairs, int $x, int $y, array $signals): void
-    {
-        if ($x === $y || $x < 1 || $y < 1) {
-            return;
-        }
-        [$a, $b] = $x < $y ? [$x, $y] : [$y, $x];
-        $key = $a . ':' . $b;
-        $cur = $pairs[$key] ?? [
-            'a'       => $a,
-            'b'       => $b,
-            'signals' => [],
-        ];
-        foreach (['ip', 'device', 'multi', 'subnet'] as $flag) {
-            $cur['signals'][$flag] = !empty($cur['signals'][$flag]) || !empty($signals[$flag]);
-        }
-        $cur['signals']['multiKnown'] = ($cur['signals']['multiKnown'] ?? true) && ($signals['multiKnown'] ?? true);
-        foreach (['transferNet', 'transferSent'] as $number) {
-            $cur['signals'][$number] = max((float) ($cur['signals'][$number] ?? 0), (float) ($signals[$number] ?? 0));
-        }
-        foreach (['skewedTrades', 'trades'] as $number) {
-            $cur['signals'][$number] = max((int) ($cur['signals'][$number] ?? 0), (int) ($signals[$number] ?? 0));
-        }
-        $pairs[$key] = $cur;
-    }
-
-    /**
      * Recomputes the scores of the universe from the last REFRESH_DAYS days and applies decide() to every candidate.
      *
      * @return array{inserted: int, updated: int, reopened: int, skipped: int}
@@ -122,12 +102,7 @@ final class AbuseReviewService
     public function refresh(int $universe, int $threshold, int $now): array
     {
         $report = $this->query->report($universe, self::REFRESH_DAYS, $now);
-        $count = [
-            'inserted' => 0,
-            'updated'  => 0,
-            'reopened' => 0,
-            'skipped'  => 0,
-        ];
+        $count = ['inserted' => 0, 'updated' => 0, 'reopened' => 0, 'skipped' => 0];
 
         foreach ($this->candidates($report, $universe) as $pair) {
             $existing = $this->db->selectSingle(
@@ -135,65 +110,36 @@ final class AbuseReviewService
                 [':uni' => $universe, ':a' => $pair['a'], ':b' => $pair['b']],
             );
             $existing = is_array($existing) ? $existing : null;
-            ++$count[$this->applyReviewDecision($universe, $pair, $existing, $threshold, $now)];
+            $json = json_encode($pair['signals'], JSON_THROW_ON_ERROR);
+            switch (self::decide($existing, $pair['score'], $threshold)) {
+                case 'insert':
+                    $this->db->insert(
+                        'INSERT INTO %%ABUSE_REVIEWS%% SET `universe` = :uni, `user_a` = :a, `user_b` = :b, `score` = :score, `signals` = :signals,
+                        `status` = "open", `created_at` = :now, `updated_at` = :now;',
+                        [':uni' => $universe, ':a' => $pair['a'], ':b' => $pair['b'], ':score' => $pair['score'], ':signals' => $json, ':now' => $now],
+                    );
+                    ++$count['inserted'];
+                    break;
+                case 'update':
+                    $this->db->update(
+                        'UPDATE %%ABUSE_REVIEWS%% SET `score` = :score, `signals` = :signals, `updated_at` = :now WHERE `id` = :id;',
+                        [':score' => $pair['score'], ':signals' => $json, ':now' => $now, ':id' => $existing['id']],
+                    );
+                    ++$count['updated'];
+                    break;
+                case 'reopen':
+                    $this->db->update(
+                        'UPDATE %%ABUSE_REVIEWS%% SET `score` = :score, `signals` = :signals, `status` = "open", `updated_at` = :now WHERE `id` = :id;',
+                        [':score' => $pair['score'], ':signals' => $json, ':now' => $now, ':id' => $existing['id']],
+                    );
+                    ++$count['reopened'];
+                    break;
+                default:
+                    ++$count['skipped'];
+            }
         }
 
         return $count;
-    }
-
-    /**
-     * Applies the insert/update/reopen/skip decision for one candidate pair and returns the counter key.
-     *
-     * @param array{a: int, b: int, score: int, signals: array<string, mixed>} $pair
-     * @param array{id: int|string, status: string, score: int}|null $existing
-     * @return 'inserted'|'updated'|'reopened'|'skipped'
-     */
-    private function applyReviewDecision(int $universe, array $pair, ?array $existing, int $threshold, int $now): string
-    {
-        $json = json_encode($pair['signals'], JSON_THROW_ON_ERROR);
-        switch (self::decide($existing, $pair['score'], $threshold)) {
-            case 'insert':
-                $this->db->insert(
-                    'INSERT INTO %%ABUSE_REVIEWS%% SET `universe` = :uni, `user_a` = :a, `user_b` = :b, `score` = :score, `signals` = :signals,
-                    `status` = "open", `created_at` = :now, `updated_at` = :now;',
-                    [
-                        ':uni'     => $universe,
-                        ':a'       => $pair['a'],
-                        ':b'       => $pair['b'],
-                        ':score'   => $pair['score'],
-                        ':signals' => $json,
-                        ':now'     => $now,
-                    ],
-                );
-
-                return 'inserted';
-            case 'update':
-                $this->db->update(
-                    'UPDATE %%ABUSE_REVIEWS%% SET `score` = :score, `signals` = :signals, `updated_at` = :now WHERE `id` = :id;',
-                    [
-                        ':score'   => $pair['score'],
-                        ':signals' => $json,
-                        ':now'     => $now,
-                        ':id'      => $existing['id'],
-                    ],
-                );
-
-                return 'updated';
-            case 'reopen':
-                $this->db->update(
-                    'UPDATE %%ABUSE_REVIEWS%% SET `score` = :score, `signals` = :signals, `status` = "open", `updated_at` = :now WHERE `id` = :id;',
-                    [
-                        ':score'   => $pair['score'],
-                        ':signals' => $json,
-                        ':now'     => $now,
-                        ':id'      => $existing['id'],
-                    ],
-                );
-
-                return 'reopened';
-            default:
-                return 'skipped';
-        }
     }
 
     /**
@@ -205,12 +151,7 @@ final class AbuseReviewService
      */
     public function listReviews(int $universe, string $status, string $sort, bool $desc): array
     {
-        $order = [
-            'score'   => 'r.`score`',
-            'pair'    => 'ua.`username`',
-            'status'  => 'r.`status`',
-            'updated' => 'r.`updated_at`',
-        ][$sort] ?? 'r.`score`';
+        $order = ['score' => 'r.`score`', 'pair' => 'ua.`username`', 'status' => 'r.`status`', 'updated' => 'r.`updated_at`'][$sort] ?? 'r.`score`';
         $where = in_array($status, self::STATUSES, true) ? ' AND r.`status` = :status' : '';
         $params = [':uni' => $universe] + ($where !== '' ? [':status' => $status] : []);
         $rows = $this->db->select(
@@ -223,11 +164,7 @@ final class AbuseReviewService
         return array_map(fn(array $row): array => $this->decorate($row), $rows);
     }
 
-    /**
-     * One review of the universe (null when missing).
-     *
-     * @return array<string, mixed>|null
-     */
+    /** One review of the universe (null when missing). @return array<string, mixed>|null */
     public function find(int $universe, int $id): ?array
     {
         $row = $this->db->selectSingle(
@@ -254,13 +191,7 @@ final class AbuseReviewService
         $this->db->update(
             'UPDATE %%ABUSE_REVIEWS%% SET `status` = :status, `reviewed_by` = :admin, `reviewed_at` = :now, `updated_at` = :now
             WHERE `universe` = :uni AND `id` = :id;',
-            [
-                ':status' => $status,
-                ':admin'  => $adminId,
-                ':now'    => $now,
-                ':uni'    => $universe,
-                ':id'     => $id,
-            ],
+            [':status' => $status, ':admin' => $adminId, ':now' => $now, ':uni' => $universe, ':id' => $id],
         );
 
         return true;
@@ -275,13 +206,7 @@ final class AbuseReviewService
         $this->db->update(
             'UPDATE %%ABUSE_REVIEWS%% SET `note` = :note, `reviewed_by` = :admin, `reviewed_at` = :now, `updated_at` = :now
             WHERE `universe` = :uni AND `id` = :id;',
-            [
-                ':note'  => mb_substr($note, 0, 2000),
-                ':admin' => $adminId,
-                ':now'   => $now,
-                ':uni'   => $universe,
-                ':id'    => $id,
-            ],
+            [':note' => mb_substr($note, 0, 2000), ':admin' => $adminId, ':now' => $now, ':uni' => $universe, ':id' => $id],
         );
 
         return true;
@@ -308,9 +233,9 @@ final class AbuseReviewService
 
         return [
             'transfers' => array_values(array_filter($report['transfers'], static fn(array $r): bool => $isPair((int) $r['from'], (int) $r['to']))),
-            'trades'    => array_values(array_filter($report['trades'], static fn(array $r): bool => $isPair((int) $r['giver'], (int) $r['receiver']))),
-            'cluster'   => $cluster,
-            'links'     => $this->query->pairLinks($universe, $a, $b),
+            'trades' => array_values(array_filter($report['trades'], static fn(array $r): bool => $isPair((int) $r['giver'], (int) $r['receiver']))),
+            'cluster' => $cluster,
+            'links' => $this->query->pairLinks($universe, $a, $b),
         ];
     }
 

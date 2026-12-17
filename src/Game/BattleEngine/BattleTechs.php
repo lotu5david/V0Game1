@@ -1,5 +1,8 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
+
 declare(strict_types=1);
 
 namespace App\Game\BattleEngine;
@@ -24,7 +27,7 @@ final class BattleTechs
         public readonly int|float $weapons,
         public readonly int|float $shields,
         public readonly int|float $armor,
-        public readonly array     $factor = [],
+        public readonly array $factor = [],
     ) {}
 
     /**

@@ -45,10 +45,7 @@ class DefensesTab extends AccountEditorTab
         }
 
         if (!empty($QryUpdate)) {
-            $db->updateRows('PLANETS', [], [
-                'id'       => $id,
-                'universe' => $this->universe()->getEmulated(),
-            ], [], $QryUpdate);
+            $db->updateRows('PLANETS', [], ['id' => $id, 'universe' => $this->universe()->getEmulated()], [], $QryUpdate);
 
             $LOG = new Log($this->db, $this->configs, $this->state, 2);
             $LOG->target = $id;

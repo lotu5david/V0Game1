@@ -1,5 +1,9 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
+
+
 /**
  *  2Moons
  *   by Jan-Otto Kröpke 2009-2016
@@ -19,6 +23,7 @@ namespace App\Game\Core;
 
 use ArrayAccess;
 use Exception;
+use App\Game\Economy\NewEconomyLanguageOverlay;
 
 /**
  * Texts of one language: array access to the translations ($LNG['key'], nested for tech names etc.), loaded
@@ -35,10 +40,11 @@ class Language implements ArrayAccess
     private bool $gameNamePending = false;
     /** @var string[] domains whose packs are read on first use (includeDataLazily) */
     private array $pendingFiles = [];
+    private bool $newEconomyOverlayApplied = false;
 
     public function __construct(
         private ConfigRegistry $configs,
-        ?string                $language = null,
+        ?string $language = null,
     ) {
         $this->setLanguage($language);
         if ($language === null) {
@@ -83,7 +89,7 @@ class Language implements ArrayAccess
             $code = LanguageCatalog::packCodeForTag($matches[1]);
 
             if (in_array($code, $this->catalog()->getAllowedLangs())) {
-                $language = $code;
+                $language	= $code;
                 break;
             }
         }
@@ -100,17 +106,13 @@ class Language implements ArrayAccess
         if (!is_null($language) && in_array($language, $this->catalog()->getAllowedLangs())) {
             $this->language = $language;
         } elseif ($this->configs->gameState()->runtime->mode !== 'INSTALL') {
-            $this->language = $this->configs->get()->lang;
+            $this->language	= $this->configs->get()->lang;
         } else {
-            $this->language = DEFAULT_LANG;
+            $this->language	= DEFAULT_LANG;
         }
     }
 
-    /**
-     * Like includeData(), but the packs are read on the first access: a request that prints no text never reads them.
-     *
-     * @param string[] $files
-     */
+    /** Like includeData(), but the packs are read on the first access: a request that prints no text never reads them. @param string[] $files */
     public function includeDataLazily(array $files): void
     {
         $this->pendingFiles = array_merge($this->pendingFiles, $files);
@@ -134,6 +136,12 @@ class Language implements ArrayAccess
     {
         $this->settle();
         $this->container = array_replace_recursive($this->container, $data);
+        if ($this->newEconomyOverlayApplied) {
+            // A later domain (TUTORIAL, ADMIN, FLEET) may have merged classic names;
+            // re-apply the new-economy overlay on the full container.
+            $this->newEconomyOverlayApplied = false;
+            $this->tryApplyNewEconomyOverlay();
+        }
     }
 
     public function getLanguage(): string
@@ -173,6 +181,7 @@ class Language implements ArrayAccess
         if ($data !== []) {
             try {
                 $this->addData($this->withGameName($data));
+                $this->tryApplyNewEconomyOverlay();
             } catch (Exception $e) {
                 error_log("YAML-Fehler: " . $e->getMessage());
             }
@@ -321,6 +330,7 @@ class Language implements ArrayAccess
             $this->gameNamePending = false;
             $this->container = $this->withGameName($this->container);
         }
+        $this->tryApplyNewEconomyOverlay();
 
         return isset($this->container[$offset]) ? $this->container[$offset] : $offset;
     }
@@ -378,9 +388,9 @@ class Language implements ArrayAccess
     private static function escapeArgument(mixed $value): mixed
     {
         return match (true) {
-            $value instanceof \Twig\Markup                   => (string) $value,
+            $value instanceof \Twig\Markup => (string) $value,
             is_string($value), $value instanceof \Stringable => \App\Twig\GameEscaping::escape((string) $value, 'UTF-8'),
-            default                                          => $value,
+            default => $value,
         };
     }
 
@@ -463,6 +473,50 @@ class Language implements ArrayAccess
     public function getLanguageOptions(): array
     {
         return $this->catalog()->getLanguageOptions((string) $this['lang_group_fun']);
+    }
+
+
+    /**
+     * Applies locked Chinese resource and building names when the current
+     * universe is on the new-economy whitelist. Classic universes are left
+     * unchanged. Safe to call more than once.
+     */
+    public function applyNewEconomyOverlay(int $universe): void
+    {
+        if ($this->newEconomyOverlayApplied || !NewEconomyLanguageOverlay::shouldApply($universe)) {
+            return;
+        }
+        $this->settle();
+        $this->container = NewEconomyLanguageOverlay::apply($this->container, $universe);
+        $this->newEconomyOverlayApplied = true;
+    }
+
+    private function tryApplyNewEconomyOverlay(): void
+    {
+        if ($this->newEconomyOverlayApplied || !$this->configs->isLoaded()) {
+            return;
+        }
+        $universe = $this->detectUniverse();
+        if ($universe !== null) {
+            $this->applyNewEconomyOverlay($universe);
+        }
+    }
+
+    private function detectUniverse(): ?int
+    {
+        try {
+            $state = $this->configs->gameState();
+        } catch (Exception $e) {
+            return null;
+        }
+        if (isset($state->USER['universe'])) {
+            return (int) $state->USER['universe'];
+        }
+        if (isset($state->universeCurrent) && $state->universeCurrent !== null) {
+            return (int) $state->universeCurrent;
+        }
+
+        return null;
     }
 
     private function catalog(): LanguageCatalog

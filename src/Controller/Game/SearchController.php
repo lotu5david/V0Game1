@@ -82,7 +82,7 @@ class SearchController extends AbstractGameController
         $db = $this->db;
         $searchResult = $db->fetchAll($this->matchOrder(
             $db->qb()
-                ->select('a.id', 'a.username', 'a.ally_id', 'a.galaxy', 'a.`system`', 'a.planet', 'a.urlaubs_modus', 'a.banaday', 'a.onlinetime', 'b.name', 'c.total_rank', 'd.ally_name')
+                ->select('a.id', 'a.username', 'a.ally_id', 'a.galaxy', 'a.`system`', 'a.planet', 'b.name', 'c.total_rank', 'd.ally_name')
                 ->from($db->table('USERS'), 'a')
                 ->innerJoin('a', $db->table('PLANETS'), 'b', 'b.id = a.id_planet')
                 ->leftJoin('a', $db->table('STATPOINTS'), 'c', 'c.id_owner = a.id AND c.stat_type = 1')
@@ -107,7 +107,7 @@ class SearchController extends AbstractGameController
         $db = $this->db;
         $searchResult = $db->fetchAll($this->matchOrder(
             $db->qb()
-                ->select('a.name', 'a.galaxy', 'a.planet', 'a.`system`', 'b.id', 'b.ally_id', 'b.username', 'b.urlaubs_modus', 'b.banaday', 'b.onlinetime', 'c.total_rank', 'd.ally_name')
+                ->select('a.name', 'a.galaxy', 'a.planet', 'a.`system`', 'b.id', 'b.ally_id', 'b.username', 'c.total_rank', 'd.ally_name')
                 ->from($db->table('PLANETS'), 'a')
                 ->innerJoin('a', $db->table('USERS'), 'b', 'b.id = a.id_owner')
                 ->leftJoin('b', $db->table('STATPOINTS'), 'c', 'c.id_owner = b.id AND c.stat_type = 1')
@@ -133,17 +133,16 @@ class SearchController extends AbstractGameController
     {
         $searchList = [];
         foreach ($searchResult as $searchRow) {
-            $searchList[] = [
-                'planetname' => $searchRow['name'],
-                'username'   => $searchRow['username'],
-                'userid'     => $searchRow['id'],
-                'allyname'   => $searchRow['ally_name'],
-                'allyid'     => $searchRow['ally_id'],
-                'galaxy'     => $searchRow['galaxy'],
-                'system'     => $searchRow['system'],
-                'planet'     => $searchRow['planet'],
-                'rank'       => $searchRow['total_rank'],
-                'status'     => $this->protectionRules()->userStatus($searchRow),
+            $searchList[]	= [
+                'planetname'	=> $searchRow['name'],
+                'username' 		=> $searchRow['username'],
+                'userid' 		=> $searchRow['id'],
+                'allyname'	 	=> $searchRow['ally_name'],
+                'allyid'		=> $searchRow['ally_id'],
+                'galaxy' 		=> $searchRow['galaxy'],
+                'system'		=> $searchRow['system'],
+                'planet'		=> $searchRow['planet'],
+                'rank'			=> $searchRow['total_rank'],
             ];
         }
 
@@ -174,12 +173,12 @@ class SearchController extends AbstractGameController
 
         $searchList = [];
         foreach ($searchResult as $searchRow) {
-            $searchList[] = [
-                'allypoints'  => $this->viewHelpers()->prettyNumber($searchRow['total_points']),
-                'allytag'     => $searchRow['ally_tag'],
-                'allymembers' => $searchRow['ally_members'],
-                'allyname'    => $searchRow['ally_name'],
-                'allyid'      => $searchRow['id'],
+            $searchList[]	= [
+                'allypoints'	=> $this->viewHelpers()->prettyNumber($searchRow['total_points']),
+                'allytag'		=> $searchRow['ally_tag'],
+                'allymembers'	=> $searchRow['ally_members'],
+                'allyname'		=> $searchRow['ally_name'],
+                'allyid'		=> $searchRow['id'],
             ];
         }
 
@@ -196,20 +195,20 @@ class SearchController extends AbstractGameController
 
         $this->setWindow('ajax');
 
-        $seachMode = $this->input()->string('type', 'playername');
-        $searchText = $this->input()->string('search', '', UTF8_SUPPORT);
+        $seachMode 	= $this->input()->string('type', 'playername');
+        $searchText	= $this->input()->string('search', '', UTF8_SUPPORT);
 
-        $searchList = [];
+        $searchList	= [];
 
         if (!empty($searchText)) {
-            $searchList = $this->_getSearchList($seachMode, $searchText, SEARCH_LIMIT);
+            $searchList	= $this->_getSearchList($seachMode, $searchText, SEARCH_LIMIT);
         }
 
-        $templateSuffix = ($seachMode === "allyname" || $seachMode === "allytag") ? "ally" : "default";
+        $templateSuffix	= ($seachMode === "allyname" || $seachMode === "allytag") ? "ally" : "default";
 
         return $this->render('game/page.search.result.' . $templateSuffix . '.html.twig', [
-            'searchList'   => $searchList,
-            'dpath'        => $THEME->getTheme(),
+            'searchList'	=> $searchList,
+            'dpath'			=> $THEME->getTheme(),
             'themeCssPath' => $THEME->getThemeCssPath(),
         ]);
     }
@@ -221,16 +220,11 @@ class SearchController extends AbstractGameController
     public function show(): Response
     {
         $LNG = $this->state->LNG;
-        $modeSelector = [
-            'playername' => $LNG['sh_player_name'],
-            'planetname' => $LNG['sh_planet_name'],
-            'allytag'    => $LNG['sh_alliance_tag'],
-            'allyname'   => $LNG['sh_alliance_name'],
-        ];
+        $modeSelector	= ['playername' => $LNG['sh_player_name'], 'planetname' => $LNG['sh_planet_name'], 'allytag' => $LNG['sh_alliance_tag'], 'allyname' => $LNG['sh_alliance_name']];
         $this->addScript('search.js');
 
         return $this->render('game/page.search.default.html.twig', [
-            'modeSelector' => $modeSelector,
+            'modeSelector'	=> $modeSelector,
         ]);
     }
 }

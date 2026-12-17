@@ -1,7 +1,7 @@
+{# Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src. #}
 {% extends layout_template %}
 {% block title %}{{ LNG.lm_empire }}{{ parent() }}{% endblock %}
 {% import '_macros/ui.html.twig' as ui %}
-{% import 'game/macros.charts.html.twig' as charts %}
 {% macro art(image, style, enabled) -%}
 {%- if not enabled or style == 0 -%}{{ theme_asset('planeten/' ~ image ~ '.jpg') }}
 {%- elseif style == 1 -%}{{ theme_asset('planeten/varianten/v1_magic/' ~ image ~ '_v1_magic.webp') }}
@@ -22,33 +22,16 @@
           {% for t in collectTargets %}<option value="{{ t.id }}"{% if t.id == collectDefaultTarget %} selected{% endif %}>{{ t.name }} [{{ t.galaxy }}:{{ t.system }}:{{ t.planet }}]{% if t.type == 3 %} ({{ LNG.fcm_moon }}){% endif %}</option>{% endfor %}
         </select>
       </label>
-      <label>{{ LNG.fl_mission|default('Mission') }}
-        <select name="mission">
-          <option value="3" selected>{{ LNG.type_mission_3|default('Transport') }}</option>
-          <option value="4">{{ LNG.type_mission_4|default('Deploy') }}</option>
-        </select>
-      </label>
-      <label>{{ LNG.fl_speed_title|default('Speed') }}
-        <select name="speed">
-          {% for s in [100, 90, 80, 70, 60, 50, 40, 30, 20, 10] %}<option value="{{ s }}"{% if s == 100 %} selected{% endif %}>{{ s }}%</option>{% endfor %}
-        </select>
-      </label>
       <label><input type="checkbox" name="metal" value="1" checked> {{ LNG.tech[901] }}</label>
       <label><input type="checkbox" name="crystal" value="1" checked> {{ LNG.tech[902] }}</label>
       <label><input type="checkbox" name="deuterium" value="1" checked> {{ LNG.tech[903] }}</label>
-      <label>{{ LNG.emp_collect_keep }} {{ LNG.tech[901] }} <input type="number" inputmode="numeric" name="keep_metal" value="0" min="0" step="1000" class="num"></label>
-      <label>{{ LNG.emp_collect_keep }} {{ LNG.tech[902] }} <input type="number" inputmode="numeric" name="keep_crystal" value="0" min="0" step="1000" class="num"></label>
-      <label>{{ LNG.emp_collect_keep }} {{ LNG.tech[903] }} <input type="number" inputmode="numeric" name="keep_deuterium" value="0" min="0" step="1000" class="num"></label>
+      <label>{{ LNG.emp_collect_keep }} <input type="number" inputmode="numeric" name="keep" value="0" min="0" step="1000" class="num"></label>
       <button type="submit" class="btn--primary">{{ icon('truck') }}<span>{{ LNG.emp_collect_preview }}</span></button>
     </form>
   </section>
   <section class="panel panel--flush">
   <div class="table-scroll">
-  {% set showProd = enableShowProdPerHour %}
-  {% set showFull = enableShowStorageFilled %}
-  {% set hlBuild = enableHiglightBuildable %}
-  {% set hlNon = enableHiglightNonBuildable %}
-  <table class="empire-table data{% if showProd %} show-prod{% endif %}{% if showFull %} show-full{% endif %}{% if hlBuild %} hl-buildable{% endif %}{% if hlNon %} hl-nonbuildable{% endif %}">
+  <table class="empire-table data">
     <thead>
     <tr class="empire-head">
       <th>{{ LNG.lv_imperium_title }}</th>
@@ -100,18 +83,10 @@
     </th></tr>
     <tr class="chart"> <!-- Diagram -->
       <td colspan="100">
-        <div class="empire-chart-preview" id="empire-chart-preview">
-          {% if pointsPreview.hasData %}
-            {% set previewChange = (pointsPreview.change > 0 ? '+' : '') ~ pretty_number(pointsPreview.change) %}
-            <p class="spark-trend__meta"><span>{{ LNG.ov_points_history }}</span><span class="hint">{{ LNG.format('pl_points_days', pointsPreview.days) }}</span><strong class="mono {{ pointsPreview.change > 0 ? 'colorPositive' : (pointsPreview.change < 0 ? 'colorNegative' : 'colorNeutral') }}">{{ LNG.format('pl_points_change', previewChange, pointsPreview.days) }}</strong></p>
-            {{ charts.sparkline(pointsPreview, LNG.format('pl_points_history_aria', pointsPreview.days)) }}
-          {% endif %}
-          <button type="button" class="btn btn-sm" id="empire-chart-open" data-chart-url="{{ path('game_empire_chart') }}">{{ icon('chart-line') }} <span>{{ LNG.ov_open_interactive_chart }}</span></button>
-        </div>
-        <div class="chart empire-chart empire-chart--points" id="empire-chart-points" hidden>
+        <div class="chart empire-chart empire-chart--points">
           <canvas id="playerChart"></canvas>
         </div>
-        <div class="chart empire-chart empire-chart--bars" id="empire-chart-bars" hidden>
+        <div class="chart empire-chart empire-chart--bars">
           <canvas id="playerChartBars"></canvas>
         </div>
       </td>
@@ -148,8 +123,8 @@
       <th colspan="{{ colspan }}">
         <span data-toggle-rows="ressources"><span id="ressources-toggle">▲</span> {{ LNG.lv_resources }}</span>
         <span class="group__opts">
-          <label>{{ LNG.lv_show }}{{ LNG.lv_prodPerHour }} <input class="showProdPerHour" type="checkbox" {% if showProd %}checked="checked"{% endif %} data-cookie="empire_showProdPerHour" /></label>
-          | <label>{{ LNG.lv_storageFilled }} <input class="showStorageFilled" type="checkbox" {% if showFull %}checked="checked"{% endif %} data-cookie="empire_showStorageFilled" /></label>
+          <label>{{ LNG.lv_show }}{{ LNG.lv_prodPerHour }} <input class="showProdPerHour" type="checkbox" {% if enableShowProdPerHour == "true" %}checked="checked"{% endif %} data-cookie="empire_showProdPerHour" /></label>
+          | <label>{{ LNG.lv_storageFilled }} <input class="showStorageFilled" type="checkbox" {% if enableShowStorageFilled == "true" %}checked="checked"{% endif %} data-cookie="empire_showStorageFilled" /></label>
         </span>
       </th>
     </tr>
@@ -161,17 +136,21 @@
         <td class="num">
           {{ pretty_number(array_sum(resourceArray)) }}
           {% if elementID in [901, 902, 903] %}
-            <span class="empire-opt empire-opt--prod"><br><span class="colorPositive">
-              {{ pretty_number(array_sum(empireList.resourcePerHour[elementID])) }} /h
-            </span></span>
-            {% set fullHours = empireList.resourceFull[elementID]|default([])|filter(h => h is not null) %}
-            {% set minFull = fullHours ? min(fullHours) : null %}
-            <span class="empire-opt empire-opt--full"><br><span {% if minFull is null %}class="colorNeutral"{% elseif minFull > 23 %}class="colorPositive"
-                {% elseif minFull > 6 %}class="colorNeutral"
-                {% else %}class="colorNegative"
-              {% endif %}>
-              {% if minFull is null %}&infin;{% else %}{{ pretty_number(minFull) }} h{% endif %}
-            </span></span>
+            {% if enableShowProdPerHour == "true" %}
+              <br><span class="colorPositive">
+                {{ pretty_number(array_sum(empireList.resourcePerHour[elementID])) }} /h
+              </span>
+            {% endif %}
+            {% if enableShowStorageFilled == "true" %}
+              {% set fullHours = empireList.resourceFull[elementID]|default([])|filter(h => h is not null) %}
+              {% set minFull = fullHours ? min(fullHours) : null %}
+              <br><span {% if minFull is null %}class="colorNeutral"{% elseif minFull > 23 %}class="colorPositive"
+                  {% elseif minFull > 6 %}class="colorNeutral"
+                  {% else %}class="colorNegative"
+                {% endif %}>
+                {% if minFull is null %}&infin;{% else %}{{ pretty_number(minFull) }} h{% endif %}
+              </span>
+            {% endif %}
             {% if array_sum(empireList.energyLoss[elementID]) >= 1 %}
               <br><span class="colorNegative tooltip" data-tooltip-content="{{ LNG.lv_energy_loss }}">-{{ pretty_number(array_sum(empireList.energyLoss[elementID])) }} /h</span>
             {% endif %}
@@ -185,19 +164,23 @@
             {{ pretty_number(resource) }}
             {% if elementID in [901, 902, 903] %}
               {% if empireList.planet_type[planetID] == 1 %}
-                <span class="empire-opt empire-opt--prod"><br><span {% if empireList.resourceProductionPercent[elementID][planetID] < 10 %}
-                    class="colorNeutral tooltip" data-tooltip-content="{{ LNG['bd_actual_production'] }} {{ empireList.resourceProductionPercent[elementID][planetID] * 10 }} %"
-                  {% else %}
-                    class="colorPositive"
-                  {% endif %}>
-                  {{ pretty_number(empireList.resourcePerHour[elementID][planetID]) }} /h
-                </span></span>
-                {% set full = empireList.resourceFull[elementID][planetID] ?? null %}
-                <span class="empire-opt empire-opt--full"><br><span {% if full is null %}class="colorNeutral"{% elseif full > 23 %}class="colorPositive"
-                    {% elseif full > 6 %}class="colorNeutral"
-                    {% else %}class="colorNegative"{% endif %}>
-                  {% if full is null %}&infin;{% else %}{{ pretty_number(full) }} h{% endif %}
-                </span></span>
+                {% if enableShowProdPerHour == "true" %}
+                  <br><span {% if empireList.resourceProductionPercent[elementID][planetID] < 10 %}
+                      class="colorNeutral tooltip" data-tooltip-content="{{ LNG['bd_actual_production'] }} {{ empireList.resourceProductionPercent[elementID][planetID] * 10 }} %"
+                    {% else %}
+                      class="colorPositive"
+                    {% endif %}>
+                    {{ pretty_number(empireList.resourcePerHour[elementID][planetID]) }} /h
+                  </span>
+                {% endif %}
+                {% if enableShowStorageFilled == "true" %}
+                  {% set full = empireList.resourceFull[elementID][planetID] ?? null %}
+                  <br><span {% if full is null %}class="colorNeutral"{% elseif full > 23 %}class="colorPositive"
+                      {% elseif full > 6 %}class="colorNeutral"
+                      {% else %}class="colorNegative"{% endif %}>
+                    {% if full is null %}&infin;{% else %}{{ pretty_number(full) }} h{% endif %}
+                  </span>
+                {% endif %}
               {% endif %}
               {% if empireList.energyLoss[elementID][planetID] >= 1 %}
                 <br><span class="colorNegative tooltip" data-tooltip-content="{{ LNG.lv_energy_loss }}">-{{ pretty_number(empireList.energyLoss[elementID][planetID]) }} /h</span>
@@ -222,7 +205,7 @@
         <td>{{ LNG.lv_satellites_needed }}</td>
         <td class="num"><span class="colorNegative">{{ pretty_number(array_sum(empireList.satellites)) }}</span></td>
         {% for planetID, amount in empireList.satellites %}
-          <td class="num">{% if amount > 0 %}<a class="colorNegative" href="{{ path('game_shipyard_show', {kind: 'shipyard', cp: planetID, prefill_212: amount}) }}">{{ pretty_number(amount) }}</a>{% else %}-{% endif %}</td>
+          <td class="num">{% if amount > 0 %}<span class="colorNegative">{{ pretty_number(amount) }}</span>{% else %}-{% endif %}</td>
         {% endfor %}
       </tr>
     {% endif %}
@@ -230,8 +213,8 @@
       <th colspan="{{ colspan }}">
         <span data-toggle-rows="buildings"><span id="buildings-toggle">▲</span> {{ LNG.lv_buildings }}</span>
         <span class="group__opts">
-          <label>{{ LNG.lv_highlight }}{{ LNG.lv_buildable }} <input class="highlightBuildable" type="checkbox" {% if hlBuild %}checked="checked"{% endif %} data-cookie="empire_highlightBuildable" /></label>
-          | <label>{{ LNG.lv_unbuildable }} <input class="highlightNonBuildable" type="checkbox" {% if hlNon %}checked="checked"{% endif %} data-cookie="empire_highlightNonBuildable" /></label>
+          <label>{{ LNG.lv_highlight }}{{ LNG.lv_buildable }} <input class="highlightBuildable" type="checkbox" {% if enableHiglightBuildable == "true" %}checked="checked"{% endif %} data-cookie="empire_highlightBuildable" /></label>
+          | <label>{{ LNG.lv_unbuildable }} <input class="highlightNonBuildable" type="checkbox" {% if enableHiglightNonBuildable == "true" %}checked="checked"{% endif %} data-cookie="empire_highlightNonBuildable" /></label>
         </span>
       </th>
     </tr>
@@ -243,15 +226,10 @@
         <td class="num">{{ pretty_number(avgBuildings[elementID], 1) }}</td>
         {% for planetID, build in buildArray %}
           <td class="num">
-            <span class="empire-lv {{ empireList.buildable[elementID][planetID] ? 'is-buildable' : 'is-unbuildable' }}">{{ pretty_number(build) }}</span>
+            {%- set hl = empireList.buildable[elementID][planetID] ? (enableHiglightBuildable == "true" ? 'colorPositive') : (enableHiglightNonBuildable == "true" ? 'colorNegative') -%}
+            <span{% if hl %} class="{{ hl }}"{% endif %}>{{ pretty_number(build) }}</span>
             {% if empireList.currentBuilding[planetID]==elementID %}
               <span class="colorNeutral"> ⬆ {{ empireList.currentBuildinglvl[planetID] }}</span>
-            {% endif %}
-            {% if empireList.buildable[elementID][planetID] and umode == 0 %}
-              <form action="{{ path('game_empire_build', {cp: planetID}) }}" method="post" class="inline-form" data-keep-scroll>
-                <input type="hidden" name="building" value="{{ elementID }}">
-                <button type="submit" class="btn--small colorPositive" title="{{ LNG.bd_build_next_level ~ (build + 1) }}" aria-label="{{ LNG.tech[elementID] }} +1">+1</button>
-              </form>
             {% endif %}
           </td>
         {% endfor %}
@@ -272,7 +250,8 @@
         {% for planetID, tech in techArray %}
           {% if empireList.tech[elementID][planetID] >= 0 %}
             <td class="num">
-              <span class="empire-lv {{ empireList.buildable[elementID][planetID] ? 'is-buildable' : 'is-unbuildable' }}">{{ pretty_number(tech) }}</span>
+              {%- set hl = empireList.buildable[elementID][planetID] ? (enableHiglightBuildable == "true" ? 'colorPositive') : (enableHiglightNonBuildable == "true" ? 'colorNegative') -%}
+              <span{% if hl %} class="{{ hl }}"{% endif %}>{{ pretty_number(tech) }}</span>
               {% if planetID==researchq_planet and elementID== researchq_id %}<span class="colorNeutral"> ⬆ {{ researchq_lvl }}</span>{% endif %}
             </td>
           {% else %}
@@ -300,7 +279,8 @@
         </td>
         {% for planetID, fleet in fleetArray %}
           <td class="num">
-            <span class="empire-lv {{ empireList.buildable[elementID][planetID] ? 'is-buildable' : 'is-unbuildable' }}">{{ pretty_number(fleet) }}</span>
+            {%- set hl = empireList.buildable[elementID][planetID] ? (enableHiglightBuildable == "true" ? 'colorPositive') : (enableHiglightNonBuildable == "true" ? 'colorNegative') -%}
+            <span{% if hl %} class="{{ hl }}"{% endif %}>{{ pretty_number(fleet) }}</span>
             {% if empireList.currentShipyard[elementID][planetID]!=0 %}
               <span class="colorNeutral"> ⬆ {{ pretty_number(empireList.currentShipyard[elementID][planetID]) }}</span>
             {% endif %}
@@ -311,6 +291,19 @@
         {% endfor %}
       </tr>
     {% endfor %}
+    {% if empireList.blueprintFlying is defined and empireList.blueprintFlying %}
+    {% for name, byPlanet in empireList.blueprintFlying %}
+      {% set flyTotal = 0 %}
+      {% for v in byPlanet %}{% set flyTotal = flyTotal + v %}{% endfor %}
+      <tr class="ships">
+        <td>{{ name }}</td>
+        <td class="num">{{ pretty_number(flyTotal) }}{% if flyTotal != 0 %}<span class="colorNeutral"><br>✈ {{ pretty_number(flyTotal) }}</span>{% endif %}</td>
+        {% for planetID, points in empireList.points %}
+          <td class="num">{% if byPlanet[planetID] is defined and byPlanet[planetID] != 0 %}{{ pretty_number(byPlanet[planetID]) }}<span class="colorNeutral"><br>✈ {{ pretty_number(byPlanet[planetID]) }}</span>{% else %}-{% endif %}</td>
+        {% endfor %}
+      </tr>
+    {% endfor %}
+    {% endif %}
     <tr class="group">
       <th colspan="{{ colspan }}" data-toggle-rows="defenses"><span id="defenses-toggle">▲</span> {{ LNG.lv_defenses }}</th>
     </tr>
@@ -327,7 +320,8 @@
         </td>
         {% for planetID, defence in defenceArray %}
           <td class="num">
-            <span class="empire-lv {{ empireList.buildable[elementID][planetID] ? 'is-buildable' : 'is-unbuildable' }}">{{ pretty_number(defence) }}</span>
+            {%- set hl = empireList.buildable[elementID][planetID] ? (enableHiglightBuildable == "true" ? 'colorPositive') : (enableHiglightNonBuildable == "true" ? 'colorNegative') -%}
+            <span{% if hl %} class="{{ hl }}"{% endif %}>{{ pretty_number(defence) }}</span>
             {% if empireList.currentShipyard[elementID][planetID]!=0 %}
               <span class="colorNeutral"> ⬆ {{ pretty_number(empireList.currentShipyard[elementID][planetID]) }}</span>
             {% endif %}
@@ -354,7 +348,8 @@
         </td>
         {% for planetID, missile in missileArray %}
           <td class="num">
-            <span class="empire-lv {{ empireList.buildable[elementID][planetID] ? 'is-buildable' : 'is-unbuildable' }}">{{ pretty_number(missile) }}</span>
+            {%- set hl = empireList.buildable[elementID][planetID] ? (enableHiglightBuildable == "true" ? 'colorPositive') : (enableHiglightNonBuildable == "true" ? 'colorNegative') -%}
+            <span{% if hl %} class="{{ hl }}"{% endif %}>{{ pretty_number(missile) }}</span>
             {% if empireList.currentShipyard[elementID][planetID]!=0 %}
               <span class="colorNeutral"> ⬆ {{ pretty_number(empireList.currentShipyard[elementID][planetID]) }}</span>
             {% endif %}
@@ -369,4 +364,21 @@
   </table>
   </div>
   </section>
+{% endblock %}
+{% block script %}{{ parent() }}
+  {# chart data for scripts/game/empire.js #}
+  {{ data_island('empire-chart-data', {
+    times: chartPoints.points.time,
+    hoursAgo: chartPoints.points.hoursAgo,
+    hoursBack: chartPoints.points.hoursBack,
+    hourUnit: LNG.short_hour,
+    total: chartPoints.points.total,
+    build: chartPoints.points.build,
+    tech: chartPoints.points.tech,
+    fleet: chartPoints.points.fleet,
+    defence: chartPoints.points.defence,
+    relative: chartPoints.bars.scoreRelative,
+    absolute: chartPoints.bars.scoreAbsolute,
+    labels: { points: LNG.st_points, buildings: LNG.st_buildings, research: LNG.st_researh, fleets: LNG.st_fleets, defenses: LNG.st_defenses },
+  }) }}
 {% endblock %}

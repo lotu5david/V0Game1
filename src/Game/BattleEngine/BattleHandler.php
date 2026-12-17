@@ -1,6 +1,13 @@
 <?php
 
+// Work copy: new-economy branch. Do not deploy to 117 before cutover. Do not write back to /tmp/v0game-src.
+
 namespace App\Game\BattleEngine;
+
+use App\Game\Core\UniverseRuleset;
+use App\Game\Assembly\CombatStatLookup;
+use App\Game\Economy\ResourceBunkerPolicy;
+use App\Game\Economy\WarehousePolicy;
 
 use App\Game\Enum\PlanetType;
 use App\Game\AdvancedStats\AdvancedStatsEnum;
@@ -19,10 +26,10 @@ class BattleHandler
     public BattleEngineInterface $engine;
 
     public function __construct(
-        bool                                  $sim,
-        private \App\Game\Core\Database       $db,
+        bool $sim,
+        private \App\Game\Core\Database $db,
         private \App\Game\Core\ConfigRegistry $configs,
-        private \App\Game\Core\Singleton      $state,
+        private \App\Game\Core\Singleton $state,
     ) {
         $this->engine = $this->resolve($sim);
     }
@@ -161,6 +168,28 @@ class BattleHandler
 
         if ($battleType == EXPO_FIGHT) {
             $this->achievementGuard()->run(fn() => $this->battleAchievements()->checkExpoBattleAchievements($reportInfo, $combatResult));
+        }
+
+        $lookup = CombatStatLookup::fromFleets(
+            $attackers + $defenders + $combatResult->startAttackers() + $combatResult->startDefenders()
+        );
+        $unitNames = $lookup->names();
+        if ($unitNames !== []) {
+            $DATA['unitNames'] = $unitNames;
+            $DATA['snapshotCombat'] = true;
+            $unitCosts = [];
+            foreach ($unitNames as $id => $_) {
+                $unitCosts[$id] = [
+                    $lookup->costMetal((int) $id),
+                    $lookup->costCrystal((int) $id),
+                    0,
+                ];
+                $row = $lookup->get((int) $id);
+                if (is_array($row) && isset($row['cost']['deut'])) {
+                    $unitCosts[$id][2] = (int) $row['cost']['deut'];
+                }
+            }
+            $DATA['unitCosts'] = $unitCosts;
         }
 
         return $DATA;
@@ -305,10 +334,7 @@ class BattleHandler
      */
     private function reportRoundFleet(array $player, array $infoByShip): array
     {
-        $playerData = [
-            'userID' => $player['player']['id'],
-            'ships'  => [],
-        ];
+        $playerData = ['userID' => $player['player']['id'], 'ships' => []];
 
         if (array_sum($player['unit']) == 0) {
             return $playerData;
@@ -424,6 +450,10 @@ class BattleHandler
      */
     public function calculateSteal(array $attackFleets, $defenderPlanet, $universe, $simulate = false)
     {
+        if (UniverseRuleset::for((int) $universe)->hasNewEconomy()) {
+            return $this->calculateStealNewEconomy($attackFleets, $defenderPlanet, $universe, $simulate);
+        }
+
         // See: http://www.owiki.de/Beute
         $e = $this->elements();
         $firstResource = RESOURCE_METAL;
@@ -508,13 +538,20 @@ class BattleHandler
 
             foreach ($Attacker->units as $Element => $amount) {
                 if ($Element != 210) { //Exclude spy drone from raid capacity
-                    $SortFleets[$FleetID] += $e->capacity($Element) * $amount;
+                    if (isset($Attacker->statOverrides[$Element])) {
+                        $SortFleets[$FleetID] += ((int) ($Attacker->statOverrides[$Element]['cargo'] ?? 0)) * $amount;
+                    } else {
+                        $SortFleets[$FleetID] += $e->capacity($Element) * $amount;
+                    }
                 }
             }
 
             $SortFleets[$FleetID] -= $Attacker->fleetDetail['resource_metal'];
             $SortFleets[$FleetID] -= $Attacker->fleetDetail['resource_crystal'];
             $SortFleets[$FleetID] -= $Attacker->fleetDetail['resource_deuterium'];
+            if (isset($Attacker->fleetDetail['resource_silica'])) {
+                $SortFleets[$FleetID] -= $Attacker->fleetDetail['resource_silica'];
+            }
             if ($SortFleets[$FleetID] < 0) {//if fleet is already full but spydrones are not factored in,
                 $SortFleets[$FleetID] = 0; //capacity can be negative, resulting in negative steel numbers.
             }
@@ -671,16 +708,22 @@ class BattleHandler
                 $statsHandler->increment($defenderPlanet['id_owner'], AdvancedStatsEnum::STOLEN_DEUTERIUM, $share[$thirdResource]);
             }
 
-            $db->updateRows('FLEETS', [], ['id' => $FleetID], [], [
-                'resource_metal'     => $share[$firstResource],
-                'resource_crystal'   => $share[$secondResource],
+            $fleetInc = [
+                'resource_metal' => $share[$firstResource],
+                'resource_crystal' => $share[$secondResource],
                 'resource_deuterium' => $share[$thirdResource],
-            ]);
-            $db->updateRows('LOG_FLEETS', [], ['id' => $FleetID], [], [
-                'gained_metal'     => $share[$firstResource],
-                'gained_crystal'   => $share[$secondResource],
+            ];
+            $logInc = [
+                'gained_metal' => $share[$firstResource],
+                'gained_crystal' => $share[$secondResource],
                 'gained_deuterium' => $share[$thirdResource],
-            ]);
+            ];
+            if (isset($share[RESOURCE_SILICA])) {
+                $fleetInc['resource_silica'] = $share[RESOURCE_SILICA];
+                $logInc['gained_silica'] = $share[RESOURCE_SILICA];
+            }
+            $db->updateRows('FLEETS', [], ['id' => $FleetID], [], $fleetInc);
+            $db->updateRows('LOG_FLEETS', [], ['id' => $FleetID], [], $logInc);
         }
     }
 
@@ -699,11 +742,7 @@ class BattleHandler
         $thirdResource = RESOURCE_DEUT;
 
         $shares = [];
-        $remainder = [
-            $firstResource  => $stealResource[$firstResource],
-            $secondResource => $stealResource[$secondResource],
-            $thirdResource  => $stealResource[$thirdResource],
-        ];
+        $remainder = $stealResource;
         foreach ($SortFleets as $FleetID => $Capacity) {
             foreach ($stealResource as $resourceID => $stolen) {
                 $shares[$FleetID][$resourceID] = floor($stolen * $Capacity / $AllCapacity);
@@ -737,14 +776,14 @@ class BattleHandler
         $e = $this->elements();
 
         $targetResource = [
-            RESOURCE_METAL   => $defenderPlanet[$e->column(RESOURCE_METAL)] / 2,
+            RESOURCE_METAL   => $defenderPlanet[$e->column(RESOURCE_METAL)]   / 2,
             RESOURCE_CRYSTAL => $defenderPlanet[$e->column(RESOURCE_CRYSTAL)] / 2,
-            RESOURCE_DEUT    => $defenderPlanet[$e->column(RESOURCE_DEUT)] / 2,
+            RESOURCE_DEUT    => $defenderPlanet[$e->column(RESOURCE_DEUT)]    / 2,
         ];
 
         $shipCapacity = (int) $e->capacity(SHIP_SMALL_CARGO);
 
-        $low = 0;
+        $low  = 0;
         $high = max(
             $shipCapacity,
             (int) ceil(array_sum($targetResource) / $shipCapacity) * $shipCapacity,
@@ -774,22 +813,70 @@ class BattleHandler
     private function canStealHalf(int $capacity, array $targetResource): bool
     {
         $stolenMetal = min($capacity / 3, $targetResource[RESOURCE_METAL]);
-        $remaining = $capacity - $stolenMetal;
+        $remaining   = $capacity - $stolenMetal;
 
         $stolenCrystal = min($remaining / 2, $targetResource[RESOURCE_CRYSTAL]);
-        $remaining -= $stolenCrystal;
+        $remaining    -= $stolenCrystal;
 
         $stolenDeut = min($remaining, $targetResource[RESOURCE_DEUT]);
         $remaining -= $stolenDeut;
 
-        $extraMetal = min($remaining / 2, max(0, $targetResource[RESOURCE_METAL] - $stolenMetal));
+        $extraMetal   = min($remaining / 2, max(0, $targetResource[RESOURCE_METAL] - $stolenMetal));
         $stolenMetal += $extraMetal;
-        $remaining -= $extraMetal;
+        $remaining   -= $extraMetal;
 
         $stolenCrystal += min($remaining, max(0, $targetResource[RESOURCE_CRYSTAL] - $stolenCrystal));
 
-        return $stolenMetal >= $targetResource[RESOURCE_METAL]
+        return $stolenMetal   >= $targetResource[RESOURCE_METAL]
             && $stolenCrystal >= $targetResource[RESOURCE_CRYSTAL]
-            && $stolenDeut >= $targetResource[RESOURCE_DEUT];
+            && $stolenDeut    >= $targetResource[RESOURCE_DEUT];
+    }
+
+    /**
+     * New-economy loot: bunker protection is split by live stock ratio, then at most
+     * 50% (miner defender 20%) of stock outside the bunker can be taken (design 3.5 / 7.1).
+     * 星徽 is never looted. Honor / pirate factors are not applied on this path.
+     *
+     * @param array<int|string, mixed> $attackFleets
+     * @param array<string, mixed> $defenderPlanet
+     * @return array<int, int>
+     */
+    private function calculateStealNewEconomy(array $attackFleets, $defenderPlanet, $universe, $simulate = false): array
+    {
+        $e = $this->elements();
+        $empty = [
+            RESOURCE_METAL => 0,
+            RESOURCE_CRYSTAL => 0,
+            RESOURCE_DEUT => 0,
+            RESOURCE_SILICA => 0,
+        ];
+        [$SortFleets, $capacity] = $this->raidCapacities($attackFleets);
+        $AllCapacity = $capacity;
+        if ($AllCapacity <= 0) {
+            return $empty;
+        }
+        $stocks = [];
+        foreach ($empty as $id => $_) {
+            $col = $e->column($id);
+            $stocks[$id] = $col !== '' ? (float) ($defenderPlanet[$col] ?? 0) : 0.0;
+        }
+        $config = $this->configs->get($universe);
+        $warehouse = new WarehousePolicy();
+        $relief = $warehouse->reliefFromConfig(
+            (int) ($this->state->runtime->timestamp ?? time()),
+            $config,
+        );
+        $bunkerLevel = (int) ($defenderPlanet[$e->column(RESOURCE_BUNKER)] ?? $defenderPlanet['resource_bunker'] ?? 0);
+        $protected = (new ResourceBunkerPolicy())->protectByStockRatio($bunkerLevel, $stocks, $relief['bunker_factor']);
+        $defenderIsMiner = !empty($defenderPlanet['miner_enabled'])
+            || !empty($defenderPlanet['miner']);
+        $takeFactor = \App\Game\PlayMode\LootTakeFactor::forDefender((bool) $defenderIsMiner);
+        $stealResource = (new ResourceBunkerPolicy())->fillCapacity($capacity, $stocks, $protected, $takeFactor);
+        if ($simulate) {
+            return $stealResource;
+        }
+        $this->distributeLoot($attackFleets, $SortFleets, $AllCapacity, $stealResource, $defenderPlanet);
+
+        return $stealResource;
     }
 }
