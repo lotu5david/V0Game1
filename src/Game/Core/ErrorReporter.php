@@ -56,7 +56,7 @@ class ErrorReporter
     }
 
     /**
-     * Last-resort handler for uncaught exceptions and fatal errors: answers 503 with a bilingual error page (details
+     * Last-resort handler for uncaught exceptions and fatal errors: answers 503 with a localized error page (details
      * and backtrace only in debug mode), reports the exception to Discord (not during install), appends the error with
      * stack trace to var/log/game.log and, when the `debug` setting is on, opens a support ticket of category 9 with
      * the error text.
@@ -144,14 +144,48 @@ class ErrorReporter
     }
 
     /**
-     * The bilingual error page. In debug mode it carries message, file, line, URL, versions and the backtrace in an
+     * The localized error page. In debug mode it carries message, file, line, URL, versions and the backtrace in an
      * HTML comment (`--` made harmless).
      */
     private function errorPage(\ErrorException|\Throwable $exception, mixed $gameName, mixed $version): string
     {
         $DIR = ($this->state->runtime->mode === 'INSTALL' || $this->state->runtime->mode === 'UPGRADE') ? '..' : '.';
+        $locale = $this->errorPageLocale();
+        $htmlLanguage = 'de';
+        if ($locale === 'zh') {
+            $htmlLanguage = 'zh-CN';
+            $errorMarkup = '<h2>发生错误</h2>
+        <p>
+            我们的开发团队已收到此错误报告，会尽快处理。<br>
+            如果你能提供复现此问题的更多信息，请在 Discord 的 #bugs 频道反馈。
+        </p>
+        <a class="button" href="/game">返回首页</a>';
+        } elseif ($locale === 'tw') {
+            $htmlLanguage = 'zh-TW';
+            $errorMarkup = '<h2>發生錯誤</h2>
+        <p>
+            我們的開發團隊已收到此錯誤報告，並會盡快處理。<br>
+            若你能提供重現此問題的更多資訊，請在 Discord 的 #bugs 頻道回報。
+        </p>
+        <a class="button" href="/game">返回首頁</a>';
+        } else {
+            $errorMarkup = '<h2>Ein Fehler ist aufgetreten</h2>
+        <p>
+            Unser Entwicklungs-Team wurde bereits von dem Fehler in Kenntnis gesetzt und wird ihn zeitnah beheben.<br>
+            Sofern zusätzliche Informationen zu Verfügung stellen, um den Fehler zu reproduzieren, melde diese bitte im
+            Discord-Channel #bugs.
+        </p>
+        <p>
+            This error has been reported to our dev-team and it will be fixed soon.<br>
+            In case you are able to provide additional information in order to reproduce this issue, please send us a
+            message within our Discord channel #bugs.
+        </p>
+
+        <a class="button" href="/game">Zurück zur Startseite</a>';
+        }
+
         return '<!DOCTYPE html>
-    <html lang="de">
+    <html lang="' . $htmlLanguage . '">
     <head>
     	<meta charset="utf-8">
     	<title>' . $gameName . ' - Error</title>
@@ -164,19 +198,7 @@ class ErrorReporter
     <body id="overview" class="full">
 
     <div class="error-report">
-        <h2>Ein Fehler ist aufgetreten</h2>
-        <p>
-            Unser Entwicklungs-Team wurde bereits von dem Fehler in Kenntnis gesetzt und wird ihn zeitnah beheben.<br>
-            Sofern zusätzliche Informationen zu Verfügung stellen, um den Fehler zu reproduzieren, melde diese bitte im
-            Discord-Channel #bugs.
-        </p>
-        <p>
-            This error has been reported to our dev-team and it will be fixed soon.<br>
-            In case you are able to provide additional information in order to reproduce this issue, please send us a
-            message within our Discord channel #bugs.
-        </p>
-
-        <a class="button" href="/game">Zurück zur Startseite</a>
+        ' . $errorMarkup . '
     </div>
 
     ' . ($this->debug ? '<!--
@@ -193,6 +215,64 @@ class ErrorReporter
     -->' : '') . '
     </body>
     </html>';
+    }
+
+    /**
+     * Error handling may run before translations load, so resolve the locale from request state first.
+     * @return 'zh'|'tw'|null
+     */
+    private function errorPageLocale(): ?string
+    {
+        $language = $this->state->LNG;
+        if ($language instanceof Language) {
+            return self::chineseErrorLocale($language->getLanguage());
+        }
+        if ($language instanceof \App\Twig\LanguageView) {
+            $language = $language->language();
+            if ($language !== null) {
+                return self::chineseErrorLocale($language->getLanguage());
+            }
+        }
+
+        if (!empty($this->state->USER['id']) && is_string($this->state->USER['lang'] ?? null)) {
+            return self::chineseErrorLocale($this->state->USER['lang']);
+        }
+        if (!empty($this->state->ACCOUNT['id']) && is_string($this->state->ACCOUNT['lang'] ?? null)) {
+            return self::chineseErrorLocale($this->state->ACCOUNT['lang']);
+        }
+
+        $request = $this->state->request;
+        $queryLanguage = $this->state->requestQuery['lang'] ?? $request?->query->get('lang');
+        if (is_string($queryLanguage) && $queryLanguage !== '') {
+            return self::chineseErrorLocale($queryLanguage);
+        }
+        $cookieLanguage = $this->state->requestCookies['lang'] ?? $request?->cookies->get('lang');
+        if (is_string($cookieLanguage) && $cookieLanguage !== '') {
+            return self::chineseErrorLocale($cookieLanguage);
+        }
+        if ($request !== null && $request->headers->has('Accept-Language')) {
+            return self::chineseErrorLocale($request->getPreferredLanguage(['zh', 'tw']) ?? '');
+        }
+
+        return null;
+    }
+
+    private static function chineseErrorLocale(string $language): ?string
+    {
+        $language = strtolower(str_replace('_', '-', $language));
+        if ($language === 'zh' || str_starts_with($language, 'zh-cn') || str_starts_with($language, 'zh-hans')) {
+            return 'zh';
+        }
+        if (
+            $language === 'tw'
+            || str_starts_with($language, 'zh-tw')
+            || str_starts_with($language, 'zh-hant')
+            || str_starts_with($language, 'zh-hk')
+        ) {
+            return 'tw';
+        }
+
+        return null;
     }
 
     /**
