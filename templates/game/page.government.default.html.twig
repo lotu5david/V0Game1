@@ -1,72 +1,125 @@
 {% extends layout_template %}
 {% import 'game/macros.buildcard.html.twig' as b %}
 {% block title %}Government{{ parent() }}{% endblock %}
-{% block pagehead %}
-  {{ b.pagehead('Government', 'landmark') }}
-{% endblock %}
+{% block pagehead %}{% endblock %}
 {% block content %}
-  {% for notice in governmentNotice %}
-    <div class="infobox">{{ notice }}</div>
-  {% endfor %}
+  <div class="gameplay-page">
+    <header class="gameplay-page__header">
+      <div class="gameplay-page__heading">
+        <span class="gameplay-page__eyebrow">Empire policy</span>
+        <h1 class="gameplay-page__title">Government</h1>
+        <p class="gameplay-page__description">Select doctrines to shape your empire and unlock tier bonuses.</p>
+      </div>
+      <span class="gameplay-chip gameplay-chip--accent">{{ governmentSnapshot.active_doctrines|length }} active doctrines</span>
+    </header>
 
-  <section class="infobox">
-    <strong>Category points</strong>
-    {% for category, points in governmentSnapshot.categories %}
-      <span>{{ category|capitalize }}: {{ points }}/8</span>
+    {% for notice in governmentNotice %}
+      <div class="gameplay-panel" role="status"><div class="gameplay-panel__body">{{ notice }}</div></div>
     {% endfor %}
-  </section>
 
-  <h2>Current bonuses</h2>
-  <section class="infobox">
-    {% if governmentSnapshot.active_doctrines is empty %}
-      <span>No doctrines selected.</span>
-    {% else %}
-      {% for tier, doctrine in governmentSnapshot.active_doctrines %}
-        <span>{{ governmentCatalog[tier].label }}: {{ governmentCatalog[tier].doctrines[doctrine].label }} — {{ governmentCatalog[tier].doctrines[doctrine].description }}</span><br>
-      {% endfor %}
-      {% for category, milestones in governmentSnapshot.category_bonuses %}
-        {% for threshold, effects in milestones %}
-          <span>{{ category|capitalize }} {{ threshold }}-point bonus: {{ effects|json_encode }}</span><br>
-        {% endfor %}
-      {% endfor %}
-    {% endif %}
-  </section>
-
-  {% for tier, definition in governmentTiers %}
-    <section class="build-card">
-      <h2>Tier {{ tier }} — {{ definition.label }}</h2>
-      <p>
-        {% for research, levels in definition.requirements_status %}
-          {{ research|replace({'_': ' '})|title }} {{ levels.current }}/{{ levels.required }}{% if not loop.last %}, {% endif %}
-        {% endfor %}
-      </p>
-      {% if definition.choice %}
-        <p>Selected: {{ governmentCatalog[tier].doctrines[definition.choice.doctrine].label }}.
-          Last changed {{ definition.choice.changed_at|date('Y-m-d H:i:s', 'UTC') }} UTC.
-          {% if definition.cooldown_remaining > 0 %}Cooldown: {{ (definition.cooldown_remaining / 86400)|round(0, 'ceil') }} day(s) remaining.{% else %}Ready to change.{% endif %}
-        </p>
-      {% endif %}
-      {% if definition.unlocked %}
-        <div class="build-grid">
-          {% for code, doctrine in governmentCatalog[tier].doctrines %}
-            <article class="infobox">
-              <h3>{{ doctrine.label }}</h3>
-              <p>{{ doctrine.description }}</p>
-              <p>Category: {{ doctrine.category|capitalize }}</p>
-              {% if not definition.choice or definition.choice.doctrine != code %}
-                <form action="{{ path('game_government_choose') }}" method="post">
-                  {{ csrf_field() }}
-                  <input type="hidden" name="tier" value="{{ tier }}">
-                  <input type="hidden" name="doctrine" value="{{ code }}">
-                  <button type="submit" {% if definition.cooldown_remaining > 0 %}disabled{% endif %}>{{ definition.choice ? 'Replace doctrine' : 'Choose doctrine' }}</button>
-                </form>
-              {% endif %}
-            </article>
-          {% endfor %}
+    <div class="gameplay-grid">
+      <section class="gameplay-panel" aria-labelledby="government-points-title">
+        <header class="gameplay-panel__head">
+          <h2 class="gameplay-panel__title" id="government-points-title">Category points</h2>
+          <span class="gameplay-panel__meta">Milestones unlock additional effects</span>
+        </header>
+        <div class="gameplay-panel__body">
+          <div class="gameplay-stats">
+            {% for category, points in governmentSnapshot.categories %}
+              <div class="gameplay-stat">
+                <span class="gameplay-stat__label">{{ category|capitalize }}</span>
+                <strong class="gameplay-stat__value">{{ points }} / 8</strong>
+              </div>
+            {% endfor %}
+          </div>
         </div>
-      {% else %}
-        <p>Tier locked: meet every listed research requirement.</p>
-      {% endif %}
-    </section>
-  {% endfor %}
+      </section>
+
+      <section class="gameplay-panel" aria-labelledby="government-bonuses-title">
+        <header class="gameplay-panel__head">
+          <h2 class="gameplay-panel__title" id="government-bonuses-title">Current bonuses</h2>
+          <span class="gameplay-panel__meta">Active effects</span>
+        </header>
+        <div class="gameplay-panel__body">
+          {% if governmentSnapshot.active_doctrines is empty and governmentSnapshot.category_bonuses is empty %}
+            <p class="gameplay-empty">No doctrines selected.</p>
+          {% else %}
+            <ul class="gameplay-list">
+              {% for tier, doctrine in governmentSnapshot.active_doctrines %}
+                <li class="gameplay-list__row">
+                  <div class="gameplay-list__details">
+                    <strong>{{ governmentCatalog[tier].label }}</strong>
+                    <span class="gameplay-muted">{{ governmentCatalog[tier].doctrines[doctrine].description }}</span>
+                  </div>
+                  <span class="gameplay-chip gameplay-chip--positive">{{ governmentCatalog[tier].doctrines[doctrine].label }}</span>
+                </li>
+              {% endfor %}
+              {% for category, milestones in governmentSnapshot.category_bonuses %}
+                {% for threshold, effects in milestones %}
+                  <li class="gameplay-list__row">
+                    <strong>{{ category|capitalize }} · {{ threshold }} point bonus</strong>
+                    <span class="gameplay-muted">{{ effects|json_encode }}</span>
+                  </li>
+                {% endfor %}
+              {% endfor %}
+            </ul>
+          {% endif %}
+        </div>
+      </section>
+    </div>
+
+    {% for tier, definition in governmentTiers %}
+      <section class="gameplay-panel" aria-labelledby="government-tier-{{ tier }}-title">
+        <header class="gameplay-panel__head">
+          <h2 class="gameplay-panel__title" id="government-tier-{{ tier }}-title">Tier {{ tier }} · {{ definition.label }}</h2>
+          {% if definition.unlocked %}
+            <span class="gameplay-chip gameplay-chip--positive">Unlocked</span>
+          {% else %}
+            <span class="gameplay-chip gameplay-chip--warning">Locked</span>
+          {% endif %}
+        </header>
+        <div class="gameplay-panel__body">
+          <div class="gameplay-actions" aria-label="Research requirements">
+            {% for research, levels in definition.requirements_status %}
+              <span class="gameplay-chip{% if levels.current >= levels.required %} gameplay-chip--positive{% endif %}">
+                {{ research|replace({'_': ' '})|title }} {{ levels.current }} / {{ levels.required }}
+              </span>
+            {% endfor %}
+          </div>
+          {% if definition.choice %}
+            <p class="gameplay-muted">
+              Selected: {{ governmentCatalog[tier].doctrines[definition.choice.doctrine].label }} ·
+              Last changed {{ definition.choice.changed_at|date('Y-m-d H:i:s', 'UTC') }} UTC ·
+              {% if definition.cooldown_remaining > 0 %}Cooldown: {{ (definition.cooldown_remaining / 86400)|round(0, 'ceil') }} day(s) remaining.{% else %}Ready to change.{% endif %}
+            </p>
+          {% endif %}
+          {% if definition.unlocked %}
+            <div class="gameplay-card-grid">
+              {% for code, doctrine in governmentCatalog[tier].doctrines %}
+                <article class="gameplay-card">
+                  <div class="gameplay-card__head">
+                    <h3 class="gameplay-card__title">{{ doctrine.label }}</h3>
+                    <span class="gameplay-chip">{{ doctrine.category|capitalize }}</span>
+                  </div>
+                  <p class="gameplay-card__description">{{ doctrine.description }}</p>
+                  {% if not definition.choice or definition.choice.doctrine != code %}
+                    <form action="{{ path('game_government_choose') }}" method="post">
+                      {{ csrf_field() }}
+                      <input type="hidden" name="tier" value="{{ tier }}">
+                      <input type="hidden" name="doctrine" value="{{ code }}">
+                      <button class="gameplay-button gameplay-button--primary" type="submit" {% if definition.cooldown_remaining > 0 %}disabled{% endif %}>{{ definition.choice ? 'Replace doctrine' : 'Choose doctrine' }}</button>
+                    </form>
+                  {% else %}
+                    <span class="gameplay-chip gameplay-chip--positive">Selected</span>
+                  {% endif %}
+                </article>
+              {% endfor %}
+            </div>
+          {% else %}
+            <p class="gameplay-empty">Tier locked · meet every listed research requirement.</p>
+          {% endif %}
+        </div>
+      </section>
+    {% endfor %}
+  </div>
 {% endblock %}

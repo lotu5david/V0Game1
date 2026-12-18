@@ -1,0 +1,172 @@
+@layer pages {
+  .gameplay-page {
+    display: grid;
+    gap: var(--space-3);
+    min-inline-size: 0;
+    color: var(--c-text);
+    font-size: var(--fs-sm);
+  }
+
+  .gameplay-page :is(h1, h2, h3, h4, p) { margin: 0; }
+  .gameplay-page p { line-height: 1.55; }
+
+  .gameplay-page__header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--pad);
+    border: 1px solid var(--c-border-strong);
+    border-radius: var(--r);
+    background: color-mix(in oklab, var(--c-panel) 94%, transparent);
+  }
+
+  .gameplay-page__heading { display: grid; gap: var(--space-1); }
+  .gameplay-page__eyebrow {
+    color: var(--c-accent);
+    font-size: var(--fs-xs);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .gameplay-page__title { font-size: var(--fs-xl); line-height: 1.3; }
+  .gameplay-page__description { max-inline-size: 70ch; color: var(--c-muted); }
+
+  .gameplay-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 0.2rem var(--space-2);
+    border: 1px solid var(--c-border-strong);
+    border-radius: var(--r);
+    color: var(--c-muted);
+    font-size: var(--fs-xs);
+    white-space: nowrap;
+  }
+  .gameplay-chip--accent { border-color: color-mix(in oklab, var(--c-accent) 45%, var(--c-border)); color: var(--c-accent); }
+  .gameplay-chip--positive { border-color: color-mix(in oklab, var(--c-positive) 40%, var(--c-border)); color: var(--c-positive); }
+  .gameplay-chip--warning { border-color: color-mix(in oklab, var(--c-warning) 40%, var(--c-border)); color: var(--c-warning); }
+
+  .gameplay-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+    gap: var(--space-2);
+  }
+  .gameplay-stat {
+    display: grid;
+    align-content: start;
+    gap: var(--space-1);
+    min-inline-size: 0;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--c-border);
+    border-radius: var(--r);
+    background: color-mix(in oklab, var(--c-panel) 88%, transparent);
+  }
+  .gameplay-stat__label { color: var(--c-muted); font-size: var(--fs-xs); }
+  .gameplay-stat__value {
+    overflow-wrap: anywhere;
+    color: var(--c-text);
+    font: 600 var(--fs-lg) / 1.3 var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .gameplay-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+    align-items: start;
+  }
+
+  .gameplay-panel {
+    min-inline-size: 0;
+    overflow: hidden;
+    border: 1px solid var(--c-border-strong);
+    border-radius: var(--r);
+    background: color-mix(in oklab, var(--c-panel) 92%, transparent);
+  }
+  .gameplay-panel__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-block-end: 1px solid var(--c-border);
+    background: color-mix(in oklab, var(--c-panel-2) 40%, transparent);
+  }
+  .gameplay-panel__title { font-size: var(--fs-md); font-weight: 600; }
+  .gameplay-panel__meta { color: var(--c-muted); font-size: var(--fs-xs); }
+  .gameplay-panel__body { display: grid; gap: var(--space-3); padding: var(--space-3); }
+
+  .gameplay-card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+    gap: var(--space-2);
+  }
+  .gameplay-card {
+    display: grid;
+    align-content: start;
+    gap: var(--space-2);
+    min-inline-size: 0;
+    padding: var(--space-3);
+    border: 1px solid var(--c-border);
+    border-radius: var(--r);
+    background: color-mix(in oklab, var(--c-bg-2) 72%, transparent);
+  }
+  .gameplay-card__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+  .gameplay-card__title { font-size: var(--fs-md); font-weight: 600; }
+  .gameplay-card__description { color: var(--c-muted); }
+
+  .gameplay-kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--space-3); }
+  .gameplay-kv__row {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding-block: var(--space-1);
+    border-block-end: 1px solid color-mix(in oklab, var(--c-border) 72%, transparent);
+  }
+  .gameplay-kv__row > span { color: var(--c-muted); }
+  .gameplay-kv__row > strong { text-align: end; font-variant-numeric: tabular-nums; }
+
+  .gameplay-list { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+  .gameplay-list__row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-2);
+    border: 1px solid var(--c-border);
+    border-radius: var(--r);
+    background: color-mix(in oklab, var(--c-bg-2) 60%, transparent);
+  }
+  .gameplay-list__details { display: grid; gap: var(--space-1); min-inline-size: 0; }
+  .gameplay-muted { color: var(--c-muted); font-size: var(--fs-xs); }
+  .gameplay-empty {
+    padding: var(--space-3);
+    border: 1px dashed var(--c-border-strong);
+    border-radius: var(--r);
+    color: var(--c-muted);
+    text-align: center;
+  }
+  .gameplay-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+  .gameplay-actions form { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: 0; }
+  .gameplay-page .gameplay-button { min-block-size: var(--control-h-sm); padding: 0.2rem var(--space-2); font-size: var(--fs-xs); }
+  .gameplay-page .gameplay-button--primary { border-color: color-mix(in oklab, var(--c-accent) 55%, var(--c-border-strong)); color: var(--c-accent); }
+  .gameplay-page .gameplay-button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+  @media (max-width: 48rem) {
+    .gameplay-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 32rem) {
+    .gameplay-kv { grid-template-columns: minmax(0, 1fr); }
+    .gameplay-list__row { align-items: flex-start; }
+    .gameplay-actions { inline-size: 100%; }
+  }
+}
