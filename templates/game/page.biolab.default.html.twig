@@ -87,22 +87,26 @@
               {% set researchEffectKey = 'feature_biolab_effect_' ~ research.code %}
               {% set researchPrerequisiteKey = 'feature_biolab_prerequisite_' ~ research.code %}
               <article class="gameplay-card gameplay-card--illustrated">
-                <img class="gameplay-card__art" src="./styles/resource/images/biolab/{{ research.code }}.webp" alt="" loading="lazy" decoding="async">
+                <div class="biolab-card__banner">
+                  <img class="gameplay-card__art" src="./styles/resource/images/biolab/{{ research.code }}.webp" alt="" loading="lazy" decoding="async">
+                  <h3 class="biolab-card__title">{{ attribute(LNG, researchNameKey)|default(research.name) }}</h3>
+                </div>
                 <div class="gameplay-card__content">
-                  <div class="gameplay-card__head">
-                    <h3 class="gameplay-card__title">{{ attribute(LNG, researchNameKey)|default(research.name) }}</h3>
+                  <div class="biolab-card__overview">
                     <span class="gameplay-chip">{{ LNG.feature_biolab_level|default('Level') }} {{ research.level }}</span>
+                    {% if research.bonus is not null %}
+                      <span class="gameplay-muted">{{ LNG.feature_biolab_current_bonus|default('Current bonus') }}: <strong>{{ research.bonus }}{% if research.cap_unit == 'percentage_points' %} {{ LNG.feature_biolab_percentage_points|default('percentage points') }}{% elseif research.cap_unit == 'roll_points' %} {{ LNG.feature_biolab_roll_points|default('roll points') }}{% else %}%{% endif %}</strong></span>
+                    {% endif %}
                   </div>
                   <p class="gameplay-card__description">{{ attribute(LNG, researchEffectKey)|default(research.effect) }}</p>
-                  {% if research.bonus is not null %}
-                    <p>{{ LNG.feature_biolab_current_bonus|default('Current bonus') }}: <strong>{{ research.bonus }}{% if research.cap_unit == 'percentage_points' %} {{ LNG.feature_biolab_percentage_points|default('percentage points') }}{% elseif research.cap_unit == 'roll_points' %} {{ LNG.feature_biolab_roll_points|default('roll points') }}{% else %}%{% endif %}</strong></p>
-                  {% endif %}
+                  <div class="biolab-card__resources" aria-label="{{ LNG.feature_biolab_next_cost|default('Next level cost') }}">
+                    <div class="biolab-card__resource"><span>VXP</span><strong>{{ research.next_cost.vxp|number_format }}</strong></div>
+                    <div class="biolab-card__resource"><span>{{ LNG.feature_biolab_xenogen|default('Xenogen') }}</span><strong>{{ research.next_cost.xenogen|number_format }}</strong></div>
+                    <div class="biolab-card__resource"><span>{{ LNG.feature_biolab_artifacts|default('Artifacts') }}</span><strong>{{ research.next_cost.artifacts|number_format }}</strong></div>
+                  </div>
                   <div class="gameplay-kv">
                     <div class="gameplay-kv__row"><span>{{ LNG.feature_biolab_next_level|default('Next level') }}</span><strong>{{ research.next_level }}</strong></div>
                     <div class="gameplay-kv__row"><span>{{ LNG.feature_biolab_time|default('Time') }}</span><strong>{{ (research.next_duration // 3600)|number_format }}{{ LNG.feature_biolab_hours|default('h') }} {{ ((research.next_duration % 3600) // 60)|number_format }}{{ LNG.feature_biolab_minutes|default('m') }}</strong></div>
-                    <div class="gameplay-kv__row"><span>VXP</span><strong>{{ research.next_cost.vxp|number_format }}</strong></div>
-                    <div class="gameplay-kv__row"><span>{{ LNG.feature_biolab_xenogen|default('Xenogen') }}</span><strong>{{ research.next_cost.xenogen|number_format }}</strong></div>
-                    <div class="gameplay-kv__row"><span>{{ LNG.feature_biolab_artifacts|default('Artifacts') }}</span><strong>{{ research.next_cost.artifacts|number_format }}</strong></div>
                     <div class="gameplay-kv__row"><span>{{ LNG.feature_biolab_cost_growth|default('Cost growth') }}</span><strong>×{{ research.cost_growth }}</strong></div>
                   </div>
                   {% if research.prerequisite %}

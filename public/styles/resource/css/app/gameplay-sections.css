@@ -105,7 +105,7 @@
   }
   .biolab-card-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: var(--space-2);
   }
   .gameplay-card {
@@ -128,6 +128,7 @@
   .gameplay-card__title { font-size: var(--fs-md); font-weight: 600; }
   .gameplay-card__description { color: var(--c-muted); }
   .gameplay-card--illustrated { gap: 0; overflow: hidden; padding: 0; }
+  .biolab-card__banner { position: relative; }
   .gameplay-card__art {
     display: block;
     inline-size: 100%;
@@ -135,7 +136,35 @@
     object-fit: cover;
     border-block-end: 1px solid var(--c-border);
   }
+  .biolab-card__title {
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: 0;
+    margin: 0;
+    padding: var(--space-1) var(--space-2);
+    background: linear-gradient(transparent, rgb(0 0 0 / 88%));
+    color: #fff;
+    font-size: var(--fs-sm);
+    text-align: center;
+    text-shadow: 0 1px 2px #000;
+  }
   .gameplay-card__content { display: grid; align-content: start; gap: var(--space-2); padding: var(--space-2); }
+  .biolab-card__overview { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1); }
+  .biolab-card__resources { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1); }
+  .biolab-card__resource {
+    display: grid;
+    gap: var(--space-1);
+    justify-items: center;
+    min-inline-size: 0;
+    padding: var(--space-1);
+    border: 1px solid var(--c-border);
+    border-radius: var(--r);
+    background: color-mix(in oklab, var(--c-panel-2) 40%, transparent);
+    font-size: var(--fs-xs);
+    text-align: center;
+  }
+  .biolab-card__resource > span { color: var(--c-muted); }
+  .biolab-card__resource > strong { font-variant-numeric: tabular-nums; }
 
   .gameplay-kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--space-3); }
   .gameplay-kv__row {
@@ -177,8 +206,10 @@
 
   @media (max-width: 48rem) {
     .gameplay-grid { grid-template-columns: minmax(0, 1fr); }
+    .biolab-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   @media (max-width: 32rem) {
+    .biolab-card-grid { grid-template-columns: minmax(0, 1fr); }
     .gameplay-kv { grid-template-columns: minmax(0, 1fr); }
     .gameplay-list__row { align-items: flex-start; }
     .gameplay-actions { inline-size: 100%; }
