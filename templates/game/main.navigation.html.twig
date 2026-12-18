@@ -37,7 +37,7 @@
   {% endif %}
   {{ nav.link(path('game_biolab_show'), 'activity', LNG.lm_bio_lab|default('生物实验室'), currentPage == 'biolab') }}
   {{ nav.link(path('game_assembly_show'), 'wrench', LNG.lm_assembly|default('装配'), currentPage == 'assembly') }}
-  {{ nav.link(path('game_government_show'), 'user-cog', LNG.lm_government|default('政府'), currentPage == 'government') }}
+  {{ nav.link(path('game_government_show'), 'user-cog', LNG.lm_government|default('政府中心'), currentPage == 'government') }}
   {{ nav.link(path('game_market_center_show'), 'store', LNG.lm_market_center|default('交易中心'), currentPage == 'marketcenter') }}
   {# 旧版 market place 隐藏，避免与交易中心并列 #}
 </div>
@@ -45,7 +45,7 @@
 {# 通讯 #}
 <div class="nav-group">
   <h2 class="nav-heading">{{ LNG.ui_nav_comms|default('通讯') }}</h2>
-  {{ nav.link(path('game_commanders_show'), 'medal', LNG.lm_commander_academy|default('指挥官学院'), currentPage == 'commanders') }}
+  {{ nav.link(path('game_commanders_show'), 'medal', LNG.lm_commander_academy|default('指挥中心'), currentPage == 'commanders') }}
   {# 第三方独有条目省略：策划无对应 #}
   {% if (not noobInterface or not tutorial or tutorial['id'] > 6) %}
     {{ nav.link(path('game_fleet_table_show'), 'send', LNG.lm_fleet|default('舰队'), currentPage == 'fleettable') }}

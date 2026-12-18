@@ -1,13 +1,13 @@
 {% extends layout_template %}
 {% import 'game/macros.buildcard.html.twig' as b %}
-{% block title %}{{ LNG.feature_government_title|default('Government') }}{{ parent() }}{% endblock %}
+{% block title %}{{ LNG.feature_government_title|default('Government Center') }}{{ parent() }}{% endblock %}
 {% block pagehead %}{% endblock %}
 {% block content %}
   <div class="gameplay-page">
     <header class="gameplay-page__header">
       <div class="gameplay-page__heading">
         <span class="gameplay-page__eyebrow">{{ LNG.feature_government_eyebrow|default('Empire policy') }}</span>
-        <h1 class="gameplay-page__title">{{ LNG.feature_government_title|default('Government') }}</h1>
+        <h1 class="gameplay-page__title">{{ LNG.feature_government_title|default('Government Center') }}</h1>
         <p class="gameplay-page__description">{{ LNG.feature_government_description|default('Select doctrines to shape your empire and unlock tier bonuses.') }}</p>
       </div>
       <span class="gameplay-chip gameplay-chip--accent">{{ governmentSnapshot.active_doctrines|length }} {{ LNG.feature_government_active_doctrines|default('active doctrines') }}</span>

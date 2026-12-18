@@ -1,6 +1,6 @@
 {% extends 'game/layout.full.html.twig' %}
 
-{% block title %}{{ LNG.feature_commander_title|default('Commander Academy') }}{{ parent() }}{% endblock %}
+{% block title %}{{ LNG.feature_commander_title|default('Command Center') }}{{ parent() }}{% endblock %}
 {% block pagehead %}{% endblock %}
 
 {% block content %}
@@ -8,21 +8,21 @@
 	<header class="gameplay-page__header">
 		<div class="gameplay-page__heading">
 			<span class="gameplay-page__eyebrow">{{ LNG.feature_commander_eyebrow|default('Fleet command') }}</span>
-			<h1 class="gameplay-page__title">{{ LNG.feature_commander_title|default('Commander Academy') }}</h1>
+			<h1 class="gameplay-page__title">{{ LNG.feature_commander_title|default('Command Center') }}</h1>
 			<p class="gameplay-page__description">{{ LNG.feature_commander_description|default('Train, recruit and manage the commanders leading your fleets.') }}</p>
 		</div>
 		<span class="gameplay-chip gameplay-chip--accent">{{ LNG.feature_commander_roster|default('Roster') }} {{ snapshot.roster_count }} / {{ snapshot.roster_limit }}</span>
 	</header>
 
-	<section class="gameplay-stats" aria-label="{{ LNG.feature_commander_status|default('Academy status') }}">
-		<div class="gameplay-stat"><span class="gameplay-stat__label">{{ LNG.feature_commander_rating|default('Academy rating') }}</span><strong class="gameplay-stat__value">{{ snapshot.academy_rating|number_format(2) }}</strong></div>
+	<section class="gameplay-stats" aria-label="{{ LNG.feature_commander_status|default('Command Center status') }}">
+		<div class="gameplay-stat"><span class="gameplay-stat__label">{{ LNG.feature_commander_rating|default('Command Center rating') }}</span><strong class="gameplay-stat__value">{{ snapshot.academy_rating|number_format(2) }}</strong></div>
 		<div class="gameplay-stat"><span class="gameplay-stat__label">{{ LNG.feature_commander_candidate_pool|default('Candidate pool') }}</span><strong class="gameplay-stat__value">{{ snapshot.recruit_pool|number_format(2) }}%</strong></div>
 		<div class="gameplay-stat"><span class="gameplay-stat__label">{{ LNG.feature_commander_commanders|default('Commanders') }}</span><strong class="gameplay-stat__value">{{ snapshot.roster_count }} / {{ snapshot.roster_limit }}</strong></div>
 	</section>
 
 	<section class="gameplay-panel" aria-labelledby="commander-academies-title">
 		<header class="gameplay-panel__head">
-			<h2 class="gameplay-panel__title" id="commander-academies-title">{{ LNG.feature_commander_infrastructure|default('Academy infrastructure') }}</h2>
+			<h2 class="gameplay-panel__title" id="commander-academies-title">{{ LNG.feature_commander_infrastructure|default('Command Center infrastructure') }}</h2>
 			<span class="gameplay-panel__meta">{{ LNG.feature_commander_current_planet|default('Current planet') }}</span>
 		</header>
 		<div class="gameplay-panel__body">
@@ -42,11 +42,11 @@
 					{% endfor %}
 				</div>
 			{% else %}
-				<p class="gameplay-empty">{{ LNG.feature_commander_no_academy|default('No Commander Academy on this planet yet.') }}</p>
+				<p class="gameplay-empty">{{ LNG.feature_commander_no_academy|default('No Command Center on this planet yet.') }}</p>
 			{% endif %}
 			<form action="{{ path('game_commanders_upgrade_academy') }}" method="post">
 				{{ csrf_field() }}
-				<button class="gameplay-button gameplay-button--primary" type="submit" {% if not academyUpgradeAvailable %}disabled{% endif %}>{{ LNG.feature_commander_build_academy|default('Build or upgrade academy on this planet') }}</button>
+				<button class="gameplay-button gameplay-button--primary" type="submit" {% if not academyUpgradeAvailable %}disabled{% endif %}>{{ LNG.feature_commander_build_academy|default('Build or upgrade the Command Center on this planet') }}</button>
 				{% if not infrastructureAvailable %}<span class="gameplay-muted">{{ LNG.feature_commander_infrastructure_missing|default('Government Center and Command Center are missing from the live building catalog.') }}</span>{% endif %}
 			</form>
 		</div>
