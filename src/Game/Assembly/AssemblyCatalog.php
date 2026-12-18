@@ -88,6 +88,7 @@ final class AssemblyCatalog
         'energy_barrier' => 145,
         'colonial_expansion' => 146,
         'matter_separation' => 135,
+        'matter_compression' => 137,
     ];
 
     public const TECH_COLUMNS = [
@@ -99,6 +100,7 @@ final class AssemblyCatalog
         'energy_barrier' => 'energy_barrier_tech',
         'colonial_expansion' => 'colonial_expansion_tech',
         'matter_separation' => 'matter_separation_tech',
+        'matter_compression' => 'matter_compression_tech',
     ];
 
     public const TECH_NAMES = [
@@ -110,6 +112,7 @@ final class AssemblyCatalog
         'energy_barrier' => '能量屏障',
         'colonial_expansion' => '殖民扩张',
         'matter_separation' => '物质分离',
+        'matter_compression' => '物质压缩',
     ];
 
     public const EMPTY_YARD_MESSAGE = '请先在装配中创建蓝图，再下达建造订单。';

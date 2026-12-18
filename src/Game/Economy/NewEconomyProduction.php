@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Game\Economy;
 
+use App\Game\Government\GovernmentIncome;
 use App\Game\Core\UniverseRuleset;
 use App\Game\Model\Planet;
 use App\Game\Model\User;
@@ -77,6 +78,12 @@ final class NewEconomyProduction
         $energyMul = (float) $input['energy_multiplier'];
         $storageMul = (float) $input['storage_multiplier'];
         $onVacation = !empty($input['vacation']);
+        $governmentEffects = is_array($input['government_effects'] ?? null) ? $input['government_effects'] : [];
+        $resourceProduction = max(0, 1 + (float) ($governmentEffects['resource_production_percent'] ?? 0) / 100);
+        $miningEfficiency = 1 + 0.02 * (int) ($governmentEffects['mining_efficiency_levels'] ?? 0);
+        $energyOutput = max(0, 1 + (float) ($governmentEffects['energy_output_percent'] ?? 0) / 100);
+        $energyConsumption = max(0, 1 + (float) ($governmentEffects['energy_consumption_percent'] ?? 0) / 100);
+        $storageCapacity = max(0, 1 + (float) ($governmentEffects['storage_capacity_percent'] ?? 0) / 100);
         // Vacation ends miner for production; bonus only while miner and not vacation.
         $minerBonus = (!$onVacation && !empty($input['miner'])) ? UniverseRuleset::MINER_BONUS : 1.0;
         $relief = $this->warehouse->relief((int) $input['now'], $input['open_day_start'] ?? null, $input['cutover_day_start'] ?? null);
@@ -93,7 +100,10 @@ final class NewEconomyProduction
         }
 
         $warehouseLevel = (int) $input['warehouse_level'];
-        $totalCap = $this->warehouse->totalCapacity($this->rules, $warehouseLevel, $storageMul, $relief['warehouse_factor']);
+        $totalCap = (int) floor(
+            $this->warehouse->totalCapacity($this->rules, $warehouseLevel, $storageMul, $relief['warehouse_factor'])
+            * $storageCapacity,
+        );
         $caps = [];
         foreach (self::MINERALS as $id) {
             $caps[$id] = $this->warehouse->shareCapacity($this->rules, $totalCap, $shares[$id]);
@@ -111,9 +121,11 @@ final class NewEconomyProduction
         $fusionEnergy = $fusionOn ? $this->rules->fusionEnergy1x($fusionLevel) * $fusionRate : 0.0;
         $fusionDeutUse = $fusionOn ? $this->rules->fusionDeutUse1x($fusionLevel) * $fusionRate : 0.0;
 
-        $energyPlus = (UniverseRuleset::PLANET_RADIATION_ENERGY + $this->rules->solarEnergy1x($solarLevel) * $rate(solar_plant) + $fusionEnergy) * $energyMul;
+        $energyPlus = (UniverseRuleset::PLANET_RADIATION_ENERGY + $this->rules->solarEnergy1x($solarLevel) * $rate(solar_plant) + $fusionEnergy) * $energyMul * $energyOutput;
 
-        $energyMinus = $this->rules->structureEnergy1x(RESOURCE_BUNKER, (int) $input['bunker_level']) * $energyMul;
+        $energyMinus = $this->rules->structureEnergy1x(RESOURCE_BUNKER, (int) $input['bunker_level']) * $energyMul * $energyConsumption;
+        $governmentCenterLevel = (int) ($input['government_center_level'] ?? 0);
+        $energyMinus += GovernmentIncome::energyUse($governmentCenterLevel) * $energyMul * $energyConsumption;
         foreach (self::MINE_OF as $resId => $mineId) {
             $level = (int) $input['mine_level'][$resId];
             if ($resId === RESOURCE_SILICA && !$this->isSilicaUnlocked(
@@ -123,7 +135,7 @@ final class NewEconomyProduction
             )) {
                 continue;
             }
-            $energyMinus += $this->rules->structureEnergy1x($mineId, $level) * $rate($mineId) * $energyMul;
+            $energyMinus += $this->rules->structureEnergy1x($mineId, $level) * $rate($mineId) * $energyMul * $energyConsumption;
         }
 
         $energy = (int) round($energyPlus);
@@ -156,7 +168,7 @@ final class NewEconomyProduction
             if ($onVacation) {
                 $perHour[$id] = 0.0;
             } else {
-                $perHour[$id] = $one * $speed * $energyRatio * $bonus[$id] * $minerBonus;
+                $perHour[$id] = $one * $speed * $energyRatio * $bonus[$id] * $minerBonus * $resourceProduction * $miningEfficiency;
             }
         }
 
@@ -169,6 +181,7 @@ final class NewEconomyProduction
             $solarLevel, (int) ($input['rate'][4] ?? 10),
             $fusionLevel, (int) ($input['rate'][12] ?? 10),
             $warehouseLevel, (int) $input['bunker_level'],
+            $governmentCenterLevel,
             (int) $input['lab_level'], (int) $input['matter_separation'],
             $shares[RESOURCE_METAL], $shares[RESOURCE_CRYSTAL], $shares[RESOURCE_DEUT], $shares[RESOURCE_SILICA],
             $input['bonus_percent'][RESOURCE_METAL], $input['bonus_percent'][RESOURCE_CRYSTAL],
@@ -177,6 +190,9 @@ final class NewEconomyProduction
             $relief['warehouse_factor'], $relief['bunker_factor'],
             $fusionOn ? 'f1' : 'f0',
         ]);
+        if ($governmentEffects !== []) {
+            $fingerprint .= '::government::' . json_encode($governmentEffects);
+        }
 
         return [
             'energy' => $energy,
@@ -262,6 +278,7 @@ final class NewEconomyProduction
     }
 
     /** Eco-hash payload: equal string means stored perhour/max/energy are still valid. */
+    /** @param array<string, mixed> $input */
     public function fingerprint(array $input): string
     {
         return $this->rebuild($input)['fingerprint'];
@@ -300,6 +317,7 @@ final class NewEconomyProduction
             'fusion_level' => $planet->level(fusion_plant),
             'warehouse_level' => $planet->level(RESOURCE_WAREHOUSE),
             'bunker_level' => $planet->level(RESOURCE_BUNKER),
+            'government_center_level' => $planet->level(GOVERNMENT_CENTER),
             'lab_level' => $planet->level(RESEARCH_LABORATORY),
             'matter_separation' => $user->level(MATTER_SEPARATION_TECH),
             'stock' => [
@@ -332,6 +350,7 @@ final class NewEconomyProduction
             'open_day_start' => $config['open_day_start'] ?? null,
             'cutover_day_start' => $config['cutover_day_start'] ?? null,
             'now' => (int) ($config['now'] ?? time()),
+            'government_effects' => is_array($config['government_effects'] ?? null) ? $config['government_effects'] : [],
         ];
     }
 

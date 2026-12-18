@@ -29,6 +29,7 @@ use App\Game\Core\Session;
 use App\Game\Assembly\DatabaseUnitInventory;
 use App\Game\Assembly\FleetSnapshotMath;
 use App\Game\Core\UniverseRuleset;
+use App\Game\Government\GovernmentService;
 
 /** Fleet dispatch, step 2: mission, cargo and trade options (modes: show, checkResources). */
 #[\App\Controller\RequireModule('MODULE_FLEET_TABLE')]
@@ -107,14 +108,14 @@ class FleetStep2Controller extends AbstractGameController
      * @param array<int, int|float> $fleetArray ship id => count
      * @return array<int, array{duration: int, fuel: int, affordable: bool}> speed step (1 = 10 % ... 10 = 100 %) => plan
      */
-    private function speedPlan(array $fleetArray, int $maxFleetSpeed, int $distance): array
+    private function speedPlan(array $fleetArray, int $maxFleetSpeed, int $distance, bool $interstellar): array
     {
         $functions = $this->fleetFunctions();
         $gameSpeed = $functions->getGameSpeedFactor();
         $userModel = $this->models()->user($this->state->USER);
         $plan = [];
         foreach (array_keys(FleetFunctions::$allowedSpeed) as $step) {
-            $duration = $functions->missionDurationFor($step, $maxFleetSpeed, $distance, $gameSpeed, $userModel);
+            $duration = $functions->missionDurationFor($step, $maxFleetSpeed, $distance, $gameSpeed, $userModel, $interstellar);
             $fuel = $functions->fleetConsumptionFor($fleetArray, $duration, $distance, $userModel, $gameSpeed, startPlanetId: (int) $this->state->PLANET['id']);
             $plan[$step] = ['duration' => $duration, 'fuel' => (int) round($fuel), 'affordable' => $fuel <= $this->state->PLANET['deuterium']];
         }
@@ -205,7 +206,12 @@ class FleetStep2Controller extends AbstractGameController
             'protection' => $this->protectionNotice((int) ($targetPlanetData['id_owner'] ?? 0)),
             'FleetList' => $fleetArray,
             'speedStep' => (int) $fleetSpeed, 'groupId' => $fleetGroupPublicId,
-            'speedPlan' => $this->speedPlan($fleetArray, (int) $MaxFleetSpeed, (int) $distance),
+            'speedPlan' => $this->speedPlan(
+                $fleetArray,
+                (int) $MaxFleetSpeed,
+                (int) $distance,
+                (int) $targetGalaxy !== (int) $this->state->PLANET['galaxy'],
+            ),
         ] + $variables);
     }
 
@@ -303,7 +309,14 @@ class FleetStep2Controller extends AbstractGameController
             [$PLANET['galaxy'], $PLANET['system'], $PLANET['planet']],
             [$targetGalaxy, $targetSystem, $targetPlanet],
         );
-        $duration = $this->fleetFunctions()->missionDurationFor($fleetSpeed, $MaxFleetSpeed, $distance, $GameSpeedFactor, $userModel);
+        $duration = $this->fleetFunctions()->missionDurationFor(
+            $fleetSpeed,
+            $MaxFleetSpeed,
+            $distance,
+            $GameSpeedFactor,
+            $userModel,
+            (int) $targetGalaxy !== (int) $PLANET['galaxy'],
+        );
         $consumption = $this->fleetFunctions()->fleetConsumptionFor($fleetArray, $duration, $distance, $userModel, $GameSpeedFactor, startPlanetId: (int) $this->state->PLANET['id']);
         }
 
@@ -736,15 +749,31 @@ class FleetStep2Controller extends AbstractGameController
      *
      * @param array<int, int|string> $fleetArray ship id => count
      */
-    private function storedFlightConsumption(array $fleetArray, mixed $distance, mixed $fleetSpeed): mixed
+    private function storedFlightConsumption(array $fleetArray, mixed $distance, mixed $fleetSpeed, bool $interstellar): mixed
     {
         $GameSpeedFactor = $this->fleetFunctions()->getGameSpeedFactor();
         $userModel = $this->models()->user($this->state->USER);
         if (UniverseRuleset::for((int) ($this->state->USER['universe'] ?? 0))->hasNewEconomy()) {
             $units = $this->takenNewEconomyUnits($fleetArray);
-            $MaxFleetSpeed = FleetSnapshotMath::fleetSpeed($units);
-            $duration = $this->fleetFunctions()->missionDurationFor($fleetSpeed, $MaxFleetSpeed, $distance, $GameSpeedFactor, $userModel);
-            return FleetSnapshotMath::fleetConsumption($units, (int) $duration, (int) $distance, $GameSpeedFactor, $this->newEconomyHonorBoost(), $this->newEconomyRelicFuel());
+            $effects = GovernmentService::effectsForUser($this->db, (int) $this->state->USER['id']);
+            $MaxFleetSpeed = FleetSnapshotMath::fleetSpeed($units, $effects);
+            $duration = $this->fleetFunctions()->missionDurationFor(
+                $fleetSpeed,
+                $MaxFleetSpeed,
+                $distance,
+                $GameSpeedFactor,
+                $userModel,
+                $interstellar,
+            );
+            return FleetSnapshotMath::fleetConsumption(
+                $units,
+                (int) $duration,
+                (int) $distance,
+                $GameSpeedFactor,
+                $this->newEconomyHonorBoost(),
+                $this->newEconomyRelicFuel(),
+                $effects,
+            );
         }
         $MaxFleetSpeed = $this->fleetFunctions()->fleetMaxSpeedFor($fleetArray, $userModel);
         $duration = $this->fleetFunctions()->missionDurationFor($fleetSpeed, $MaxFleetSpeed, $distance, $GameSpeedFactor, $userModel);
@@ -795,7 +824,9 @@ class FleetStep2Controller extends AbstractGameController
         $fleetSpeed = $formData['fleetSpeed'];
         $fleetStorage = $formData['fleetRoom'];
 
-        $consumption = $this->storedFlightConsumption($fleetArray, $distance, $fleetSpeed);
+        $interstellar = (int) ($formData['targetGalaxy'] ?? $this->state->PLANET['galaxy'])
+            !== (int) $this->state->PLANET['galaxy'];
+        $consumption = $this->storedFlightConsumption($fleetArray, $distance, $fleetSpeed, $interstellar);
 
         if ($PLANET['deuterium'] < $TransportDeuterium + $consumption) {
             return $this->jsonResponse($LNG->format('fl_not_enough', $LNG['tech'][RESOURCE_DEUT]));
@@ -829,13 +860,29 @@ class FleetStep2Controller extends AbstractGameController
     {
         $PLANET = $this->state->PLANET;
         $units = $this->takenNewEconomyUnits($fleetArray);
-        $MaxFleetSpeed = FleetSnapshotMath::fleetSpeed($units);
+        $effects = GovernmentService::effectsForUser($this->db, $userModel->id);
+        $MaxFleetSpeed = FleetSnapshotMath::fleetSpeed($units, $effects);
         $distance = $this->fleetFunctions()->getTargetDistance(
             [$PLANET['galaxy'], $PLANET['system'], $PLANET['planet']],
             [$targetGalaxy, $targetSystem, $targetPlanet],
         );
-        $duration = $this->fleetFunctions()->missionDurationFor($fleetSpeed, $MaxFleetSpeed, $distance, $GameSpeedFactor, $userModel);
-        $consumption = FleetSnapshotMath::fleetConsumption($units, (int) $duration, (int) $distance, $GameSpeedFactor, $this->newEconomyHonorBoost(), $this->newEconomyRelicFuel());
+        $duration = $this->fleetFunctions()->missionDurationFor(
+            $fleetSpeed,
+            $MaxFleetSpeed,
+            $distance,
+            $GameSpeedFactor,
+            $userModel,
+            (int) $targetGalaxy !== (int) $PLANET['galaxy'],
+        );
+        $consumption = FleetSnapshotMath::fleetConsumption(
+            $units,
+            (int) $duration,
+            (int) $distance,
+            $GameSpeedFactor,
+            $this->newEconomyHonorBoost(),
+            $this->newEconomyRelicFuel(),
+            $effects,
+        );
 
         return [$MaxFleetSpeed, $distance, $duration, $consumption];
     }

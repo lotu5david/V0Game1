@@ -21,6 +21,9 @@ namespace App\Game\Core;
 
 use App\Game\Engagement\Events\EventModifiers;
 use App\Game\Enum\PlanetType;
+use App\Game\Economy\NewEconomyProduction;
+use App\Game\Government\GovernmentIncome;
+use App\Game\Government\GovernmentService;
 
 /**
  * Brings a planet (and its owner) up to date: finishes shipyard, building and research queues in order of their end
@@ -366,8 +369,10 @@ class ResourceUpdate
                         if ($produced->fusionCollapsed) {
                             $this->ReBuildCache();
                         }
+                        $this->creditGovernmentIncome($ProductionTime);
                     }
                 }
+
             } finally {
                 if ($override) {
                     $this->production()->solarOverride = null;
@@ -375,6 +380,29 @@ class ResourceUpdate
                 }
             }
         }
+    }
+
+    private function creditGovernmentIncome(int|float $seconds): void
+    {
+        $level = (int) ($this->st->planet['government_center'] ?? 0);
+        if ($level <= 0 || (int) ($this->st->planet['planet_type'] ?? 0) === PlanetType::Moon->value) {
+            return;
+        }
+
+        $energy = max(0, (float) ($this->st->planet['energy'] ?? 0));
+        $energyUsed = abs((float) ($this->st->planet['energy_used'] ?? 0));
+        $energyRatio = $energyUsed > 0 ? min(1, $energy / $energyUsed) : 1;
+        $accrual = GovernmentIncome::accrue(
+            (int) ($this->st->user['soft_currency'] ?? 0),
+            (float) ($this->st->user['soft_currency_frac'] ?? 0),
+            $level,
+            $energyRatio,
+            GovernmentService::effectsForUser($this->db, (int) $this->st->user['id']),
+            $seconds,
+            NewEconomyProduction::productionSpeedFromConfig($this->config->resource_multiplier),
+        );
+        $this->st->user['soft_currency'] = $accrual['balance'];
+        $this->st->user['soft_currency_frac'] = $accrual['fraction'];
     }
 
     public function getNetworkLevel($USER, $PLANET)

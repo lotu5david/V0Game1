@@ -139,9 +139,9 @@ class FleetFunctions
     }
 
     /** @see FleetMath::missionDurationFor() */
-    public function missionDurationFor(int $SpeedFactor, int $MaxFleetSpeed, int $Distance, int|float $GameSpeed, \App\Game\Model\User $user): int
+    public function missionDurationFor(int $SpeedFactor, int $MaxFleetSpeed, int $Distance, int|float $GameSpeed, \App\Game\Model\User $user, bool $interstellar = false): int
     {
-        return $this->math()->missionDurationFor($SpeedFactor, $MaxFleetSpeed, $Distance, $GameSpeed, $user);
+        return $this->math()->missionDurationFor($SpeedFactor, $MaxFleetSpeed, $Distance, $GameSpeed, $user, $interstellar);
     }
 
     /** @see FleetMath::getMIPDuration() */
@@ -176,9 +176,9 @@ class FleetFunctions
      * @param array<mixed> $Fleet
      * @see FleetMath::getFleetRoom()
      */
-    public function getFleetRoom(array $Fleet): int
+    public function getFleetRoom(array $Fleet, ?\App\Game\Model\User $user = null): int
     {
-        return $this->math()->getFleetRoom($Fleet);
+        return $this->math()->getFleetRoom($Fleet, $user);
     }
 
     /**

@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace App\Game\BattleEngine;
 
+use App\Game\Government\GovernmentService;
+
 /**
  * The combat techs of one fight participant: weapons, shields and armor levels (each level adds 10 percent to the
  * attack, shield and hull of every unit of the fleet) and the `factor` bonus list some participants carry (the
@@ -22,12 +24,14 @@ final class BattleTechs
      * @param int|float $shields shield tech level (users.shield_tech)
      * @param int|float $armor   armor tech level (users.defence_tech)
      * @param array<int|string, int|float> $factor bonus list of the participant (`player.factor`), empty when it has none
+     * @param array<string, mixed> $governmentEffects active government doctrine effects
      */
     public function __construct(
         public readonly int|float $weapons,
         public readonly int|float $shields,
         public readonly int|float $armor,
         public readonly array $factor = [],
+        public readonly array $governmentEffects = [],
     ) {}
 
     /**
@@ -44,25 +48,43 @@ final class BattleTechs
             $level($player['shield_tech'] ?? 0),
             $level($player['defence_tech'] ?? 0),
             \is_array($player['factor'] ?? null) ? $player['factor'] : [],
+            \is_array($player['government_effects'] ?? null) ? $player['government_effects'] : [],
         );
     }
 
-    /** Attack multiplier: +10 percent per weapons level. */
-    public function attackMultiplier(): float
+    /** Attack multiplier: weapons levels plus active Government combat effects. */
+    public function attackMultiplier(bool $civilianShip = false): float
     {
-        return 1 + (0.1 * $this->weapons);
+        $multiplier = (1 + (0.1 * $this->weapons))
+            * GovernmentService::applyPercent(1, $this->governmentEffects, 'attack_percent')
+            * GovernmentService::applyPercent(1, $this->governmentEffects, 'damage_percent');
+        if ($civilianShip) {
+            $multiplier *= (float) ($this->governmentEffects['civilian_ship_damage_multiplier'] ?? 1);
+        }
+
+        return (float) $multiplier;
     }
 
-    /** Shield multiplier: +10 percent per shield level. */
-    public function shieldMultiplier(): float
+    /** Shield multiplier: shield levels plus active Government combat effects. */
+    public function shieldMultiplier(bool $planetDefense = false): float
     {
-        return 1 + (0.1 * $this->shields);
+        $bonus = (float) ($this->governmentEffects['shield_percent'] ?? 0);
+        if ($planetDefense) {
+            $bonus += (float) ($this->governmentEffects['defender_shield_percent'] ?? 0);
+        }
+
+        return (1 + (0.1 * $this->shields)) * max(0, 1 + $bonus / 100);
     }
 
-    /** Armor multiplier: +10 percent per armor level. */
-    public function armorMultiplier(): float
+    /** Armor multiplier: armor levels plus active Government hull effects. */
+    public function armorMultiplier(bool $planetDefense = false): float
     {
-        return 1 + (0.1 * $this->armor);
+        $bonus = (float) ($this->governmentEffects['hull_percent'] ?? 0);
+        if ($planetDefense) {
+            $bonus += (float) ($this->governmentEffects['defender_hull_percent'] ?? 0);
+        }
+
+        return (1 + (0.1 * $this->armor)) * max(0, 1 + $bonus / 100);
     }
 
     /**
@@ -75,6 +97,7 @@ final class BattleTechs
             max($this->shields + $bonus, 0),
             max($this->armor + $bonus, 0),
             $this->factor,
+            $this->governmentEffects,
         );
     }
 

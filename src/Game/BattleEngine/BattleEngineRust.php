@@ -187,14 +187,21 @@ class BattleEngineRust extends AbstractBattleEngine
             foreach ($fleet->units as $unit => $amount) {
                 $unit = (int) $unit;
                 if (isset($fleet->statOverrides[$unit])) {
-                    $ships[] = $mapper->rustShipEntry($fleet->statOverrides[$unit], (int) $amount);
+                    $override = $fleet->statOverrides[$unit];
+                    $entry = $mapper->rustShipEntry($override, (int) $amount);
+                    $civilianShip = in_array((string) ($override['hull_key'] ?? ''), ['scout', 'hauler', 'recycler', 'colonizer'], true);
+                    $entry['attack'] *= $techs->attackMultiplier($civilianShip);
+                    $entry['hull'] *= $techs->armorMultiplier($fleet->id === 0);
+                    $entry['shield'] *= $techs->shieldMultiplier($fleet->id === 0);
+                    $ships[] = $entry;
                     continue;
                 }
+                $civilianShip = in_array($unit, $e->shipTypeIds('civil'), true);
                 $ships[] = [
                     'shipid'    => $unit,
-                    'attack'    => $e->combat($unit)->attack * $techs->attackMultiplier(),
-                    'hull'      => ($e->cost($unit)->metal + $e->cost($unit)->crystal) / 10 * $techs->armorMultiplier(),
-                    'shield'    => $e->combat($unit)->shield * $techs->shieldMultiplier(),
+                    'attack'    => $e->combat($unit)->attack * $techs->attackMultiplier($civilianShip),
+                    'hull'      => ($e->cost($unit)->metal + $e->cost($unit)->crystal) / 10 * $techs->armorMultiplier($fleet->id === 0),
+                    'shield'    => $e->combat($unit)->shield * $techs->shieldMultiplier($fleet->id === 0),
                     'bigshield' => (bool) $e->combat($unit)->bigShield,
                     'stun'      => $e->combat($unit)->stun,
                     'explode'   => floor($unit / 100) == 2 ? 0.7 : 0, //TODO: move to database

@@ -1,0 +1,90 @@
+{% extends 'game/layout.full.html.twig' %}
+
+{% block title %}Commander Academy{{ parent() }}{% endblock %}
+{% block pagehead %}{% endblock %}
+
+{% block content %}
+<main class="commander-page">
+	<h1>Commander Academy</h1>
+	<p>Academy rating: {{ snapshot.academy_rating|number_format(2) }} · Candidate pool: {{ snapshot.recruit_pool|number_format(2) }}%</p>
+	{% for academy in snapshot.academies %}
+		<p>Planet {{ academy.planet_id }}: Level {{ academy.level }}{% if academy.pending_level > 0 %} · upgrading to {{ academy.pending_level }} (finishes {{ academy.finishes_at|date('Y-m-d H:i:s') }}){% endif %}</p>
+	{% endfor %}
+	<p>Academy upgrades use Government Center 3, Command Center 3 and Planetary Shipyard 4. Level 1 costs 2,500 Aslit, 15,000 Crlit and 2,000 SEM, taking 3 hours; each following level doubles cost and takes 1.92× longer.</p>
+	<form action="{{ path('game_commanders_upgrade_academy') }}" method="post">
+		{{ csrf_field() }}
+		<button type="submit" {% if not academyUpgradeAvailable %}disabled{% endif %}>Build or upgrade academy on this planet</button>
+		{% if not infrastructureAvailable %}<span>Government Center and Command Center are missing from the live building catalog.</span>{% endif %}
+	</form>
+	{% if flash %}
+		<p role="status">{{ flash|replace({
+			'academy_required': 'Build a Commander Academy before refreshing candidates.',
+			'refresh_cooldown': 'Candidates can only be refreshed once every 24 hours.',
+			'geld_integration_required': 'Recruitment requires the G.E.L.D. account currency integration.',
+			'insufficient_geld': 'Not enough G.E.L.D.',
+			'new_economy_required': 'Commanders require a new-economy universe.',
+			'soft_currency_migration_required': 'Apply the required users.soft_currency migration before recruiting.',
+			'infrastructure_integration_required': 'Academy construction needs Government Center and Command Center catalog mappings.',
+			'insufficient_resources': 'Not enough academy upgrade resources.',
+			'prerequisites': 'Government Center 3, Command Center 3 and Planetary Shipyard 4 are required.',
+			'build_in_progress': 'An academy upgrade is already in progress.',
+			'roster_full': 'You already command three commanders.',
+			'candidate_missing': 'That candidate is no longer available.',
+			'commander_on_mission': 'A commander on a mission cannot be dismissed.',
+			'commander_missing': 'Commander not found.',
+			'ok': 'Done.'
+		}) }}</p>
+	{% endif %}
+
+	<section aria-labelledby="commander-roster-title">
+		<h2 id="commander-roster-title">Roster ({{ snapshot.roster_count }} / {{ snapshot.roster_limit }})</h2>
+		{% set activeCommanders = snapshot.commanders|filter(commander => commander.status != 'dismissed') %}
+		{% for commander in activeCommanders %}
+			<article>
+				<h3>{{ commander.name }} · Level {{ commander.level }}</h3>
+				<p>P-DMG {{ commander.effective_stats.p_dmg|number_format(2) }}% · E-DMG {{ commander.effective_stats.e_dmg|number_format(2) }}% · Hull {{ commander.effective_stats.hull|number_format(2) }}% · Shield {{ commander.effective_stats.shield|number_format(2) }}%</p>
+				<p>Skeleton T{{ commander.skeleton_tier }} · bonus {{ commander.effective_skeleton_bonus|number_format(2) }}% · XP {{ commander.xp }} / {{ commander.xp_for_next_level }}</p>
+				<p>{% if commander.available %}Available{% elseif commander.status == 'mission' %}On mission{% elseif commander.fallen_until > snapshot_now %}Fallen{% else %}Resting{% endif %}</p>
+				{% if commander.status != 'mission' %}
+					<form action="{{ path('game_commanders_dismiss') }}" method="post">
+						{{ csrf_field() }}
+						<input type="hidden" name="commander_id" value="{{ commander.id }}">
+						<button type="submit" data-confirm-danger>Dismiss</button>
+					</form>
+				{% endif %}
+			</article>
+		{% else %}
+			<p>No commanders recruited.</p>
+		{% endfor %}
+	</section>
+
+	<section aria-labelledby="commander-candidates-title">
+		<h2 id="commander-candidates-title">Candidates</h2>
+		{% if not economyAvailable %}
+			<p>Recruitment requires a new-economy universe and the `users.soft_currency` column from migration_1795700100.sql.</p>
+		{% endif %}
+		{% if snapshot.academies is not empty %}
+			<form action="{{ path('game_commanders_refresh') }}" method="post">
+				{{ csrf_field() }}
+				<button type="submit" {% if snapshot.refresh_available_at > 0 and snapshot.refresh_available_at > current_timestamp %}disabled{% endif %}>Refresh candidates (24-hour cooldown)</button>
+			</form>
+		{% else %}
+			<p>Build an academy using the game infrastructure integration before refreshing candidates.</p>
+		{% endif %}
+		{% for candidate in snapshot.candidates %}
+			<article>
+				<h3>{{ candidate.name }}{% if candidate.returning_commander_id %} · Returning commander{% endif %}</h3>
+				<p>Level {{ candidate.level }} · P-DMG {{ candidate.stats.p_dmg|number_format(2) }}% · E-DMG {{ candidate.stats.e_dmg|number_format(2) }}% · Hull {{ candidate.stats.hull|number_format(2) }}% · Shield {{ candidate.stats.shield|number_format(2) }}%</p>
+				<p>Skeleton T{{ candidate.skeleton_tier }} · bonus {{ candidate.skeleton_bonus|number_format(2) }}% · Recruitment cost: {{ candidate.recruit_cost }} G.E.L.D.</p>
+				<form action="{{ path('game_commanders_recruit') }}" method="post">
+					{{ csrf_field() }}
+					<input type="hidden" name="candidate_id" value="{{ candidate.id }}">
+					<button type="submit" {% if not economyAvailable %}disabled{% endif %}>Recruit for {{ candidate.recruit_cost }} G.E.L.D.</button>
+				</form>
+			</article>
+		{% else %}
+			<p>No candidates available. Refresh when an academy exists.</p>
+		{% endfor %}
+	</section>
+</main>
+{% endblock %}

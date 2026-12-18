@@ -21,6 +21,7 @@ namespace App\Game\Missions;
 
 use App\Game\Enum\MessageType;
 use App\Game\AdvancedStats\AdvancedStatsEnum;
+use App\Game\Biolab\BiolabService;
 use App\Game\Core\ExpeditionDeckHandler;
 use App\Game\Core\Language;
 use App\Game\Engagement\Relics\RelicDrops;
@@ -286,6 +287,7 @@ class MissionCaseExpedition extends MissionFunctions implements MissionInterface
         $fleetArray = $this->fleetFunctions()->unserialize($this->_fleet['ships']);
 
         $Message = $this->reportHeader();
+        $eventSize = 'none';
 
         // an active expedition story (map content) that ends here replaces the card draw
         $stories = new ExpeditionStories($this->db, $this->configs, $this->state);
@@ -306,6 +308,14 @@ class MissionCaseExpedition extends MissionFunctions implements MissionInterface
 
             $event = $this->applyEvent($eventType, $eventSize, $fleetArray);
         }
+        // Biolab expedition payouts use the resolved card and logged find payload; destroyed fleets earn nothing.
+        (new BiolabService($this->db))->creditExcursionOutcome(
+            (int) $this->_fleet['owner'],
+            $eventType,
+            $eventSize,
+            $this->kill === 0,
+            $this->ctx->eventvalue,
+        );
         $Message .= $event['message'];
         $ExpoColor = $event['color'];
         $ExpoEventAndSize = $event['label'];

@@ -3,6 +3,7 @@
 namespace App\Game\Core;
 
 use App\Game\Engagement\Events\EventModifiers;
+use App\Game\Government\GovernmentService;
 use App\Game\Model\User;
 
 /**
@@ -26,8 +27,9 @@ class FleetMath
     /**
      * Fuel consumption per distance unit of one ship type for the player's drive technologies, reduced by
      * 2 % per fuel efficiency level. The drive that applies is the highest one whose tech requirement is met.
+     * @param array<string, mixed> $governmentEffects
      */
-    private function getShipConsumption(int $Ship, User $Player): float
+    private function getShipConsumption(int $Ship, User $Player, array $governmentEffects = []): float
     {
         $ship = $this->elements()->get($Ship);
 
@@ -42,6 +44,8 @@ class FleetMath
         }
 
         $consumption *= (1 - (0.02 * $Player->level(FUEL_EFFICIENCY_TECH)));
+        $consumption = GovernmentService::applyPercent($consumption, $governmentEffects, 'fleet_fuel_consumption_percent');
+        $consumption = GovernmentService::applyPercent($consumption, $governmentEffects, 'fuel_consumption_percent');
 
         return $consumption;
     }
@@ -49,8 +53,9 @@ class FleetMath
     /**
      * Speed of one ship type: base speed of the best available drive, multiplied by that drive tech (hyperspace +30 %,
      * impulse +20 %, combustion +10 % per level).
+     * @param array<string, mixed> $governmentEffects
      */
-    private function getShipSpeed(int $Ship, User $Player): int
+    private function getShipSpeed(int $Ship, User $Player, array $governmentEffects = []): int
     {
         $ship = $this->elements()->get($Ship);
 
@@ -67,7 +72,15 @@ class FleetMath
             $speed = $base_speed * (1 + (0.1 * $Player->level(COMBUSTION_TECH)));
         }
 
-        return $speed;
+        if ($Ship !== 210 || empty($governmentEffects['excludes_drones'])) {
+            $speedPercent = (float) ($governmentEffects['ship_speed_percent'] ?? 0);
+            if (in_array($Ship, $this->elements()->shipTypeIds('civil'), true)) {
+                $speedPercent += (float) ($governmentEffects['transport_speed_percent'] ?? 0);
+            }
+            $speed *= max(0, 1 + $speedPercent / 100);
+        }
+
+        return (int) floor($speed);
     }
 
     /**
@@ -218,7 +231,7 @@ class FleetMath
      *
      * @throws \DomainException when the chosen speed setting or the fleet's top speed is not positive (the formula divides by both)
      */
-    public function missionDurationFor(int $SpeedFactor, int $MaxFleetSpeed, int $Distance, int|float $GameSpeed, User $user): int
+    public function missionDurationFor(int $SpeedFactor, int $MaxFleetSpeed, int $Distance, int|float $GameSpeed, User $user, bool $interstellar = false): int
     {
         if ($SpeedFactor <= 0 || $MaxFleetSpeed <= 0) {
             throw new \DomainException(sprintf('Flight duration needs a positive speed setting and fleet speed, got %d and %d.', $SpeedFactor, $MaxFleetSpeed));
@@ -232,6 +245,13 @@ class FleetMath
         $flyTime = $user->factor('FlyTime');
         if ($flyTime !== null) {
             $duration *= max(0, 1 + $flyTime);
+        }
+        if ($interstellar) {
+            $effects = GovernmentService::effectsForUser($this->db, $user->id);
+            $interstellarPercent = (float) ($effects['interstellar_speed_percent'] ?? 0);
+            if ($interstellarPercent > 0) {
+                $duration /= 1 + $interstellarPercent / 100;
+            }
         }
 
         return floor(max($duration, MIN_FLEET_TIME));
@@ -290,20 +310,34 @@ class FleetMath
     /** Typed version of getMaxFleetSlots(). */
     public function maxFleetSlotsFor(User $user): int
     {
-        return 1 + $user->level(COMPUTER_TECH);
+        $slots = 1 + $user->level(COMPUTER_TECH);
+        $effects = GovernmentService::effectsForUser($this->db, $user->id);
+        if (isset($effects['fleet_command_slots_percent'])) {
+            $slots = (int) ceil(GovernmentService::applyPercent($slots, $effects, 'fleet_command_slots_percent'));
+        }
+
+        return $slots;
     }
 
     /**
      * Total cargo capacity of a fleet (sum of pricelist capacity * amount; fleet tech does not change it).
      * @param array<int,int|float> $Fleet ship id => amount.
      */
-    public function getFleetRoom(array $Fleet): int
+    public function getFleetRoom(array $Fleet, ?User $user = null): int
     {
         $elements = $this->elements();
         $FleetRoom = 0;
         foreach ($Fleet as $ShipID => $amount) {
             $FleetRoom += ($elements->has((int) $ShipID) ? $elements->capacity((int) $ShipID) : 0.0) * $amount;
         }
+        if ($user !== null) {
+            $FleetRoom = GovernmentService::applyPercent(
+                $FleetRoom,
+                GovernmentService::effectsForUser($this->db, $user->id),
+                'ship_cargo_capacity_percent',
+            );
+        }
+
         return floor($FleetRoom);
     }
 
@@ -332,8 +366,9 @@ class FleetMath
         $FleetArray = (!is_array($Fleets)) ? [$Fleets => 1] : $Fleets;
         $speedalls = [];
 
+        $effects = GovernmentService::effectsForUser($this->db, $Player->id);
         foreach ($FleetArray as $ShipID => $Count) {
-            $speedalls[$ShipID] = $this->getShipSpeed($ShipID, $Player);
+            $speedalls[$ShipID] = $this->getShipSpeed((int) $ShipID, $Player, $effects);
         }
 
         return min($speedalls);
@@ -360,10 +395,11 @@ class FleetMath
     public function fleetConsumptionFor(array $FleetArray, int $MissionDuration, int $MissionDistance, User $Player, int|float $GameSpeed, ?float $honorBoost = null, ?int $startPlanetId = null): float
     {
         $consumption = 0;
+        $effects = GovernmentService::effectsForUser($this->db, $Player->id);
 
         foreach ($FleetArray as $ShipID => $Count) {
-            $ShipSpeed = $this->getShipSpeed($ShipID, $Player);
-            $ShipConsumption = $this->getShipConsumption($ShipID, $Player);
+            $ShipSpeed = $this->getShipSpeed((int) $ShipID, $Player, $effects);
+            $ShipConsumption = $this->getShipConsumption((int) $ShipID, $Player, $effects);
 
             $spd = 35000 / max($MissionDuration * $GameSpeed - 10, 1) * sqrt($MissionDistance * 10 / $ShipSpeed);
             $basicConsumption = $ShipConsumption * $Count;
@@ -393,10 +429,11 @@ class FleetMath
     public function fleetShipInfoFor(array $FleetArray, User $Player): array
     {
         $FleetInfo = [];
+        $effects = GovernmentService::effectsForUser($this->db, $Player->id);
         foreach ($FleetArray as $ShipID => $Amount) {
             $FleetInfo[$ShipID] = [
-                'consumption' => $this->getShipConsumption($ShipID, $Player),
-                'speed' => $this->fleetMaxSpeedFor($ShipID, $Player),
+                'consumption' => $this->getShipConsumption((int) $ShipID, $Player, $effects),
+                'speed' => $this->getShipSpeed((int) $ShipID, $Player, $effects),
                 'amount' => floatToString($Amount),
             ];
         }

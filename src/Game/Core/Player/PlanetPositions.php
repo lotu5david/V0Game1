@@ -2,6 +2,8 @@
 
 namespace App\Game\Core\Player;
 
+use App\Game\Government\GovernmentService;
+
 use App\Game\Enum\PlanetType;
 use App\Game\Core\Config;
 use App\Game\Core\StoredData;
@@ -552,6 +554,7 @@ class PlanetPositions
         return ColonisationPolicy::isAbandoned($until === null ? null : (int) $until, $now);
     }
 
+    /** @param array<string, mixed> $USER */
     public function maxPlanetCount(array $USER): int
     {
         $elements = $this->elements();
@@ -568,12 +571,14 @@ class PlanetPositions
         }
 
         // http://owiki.de/index.php/Astrophysik#.C3.9Cbersicht
-        return (int) ceil(
+        $maxPlanets = (int) ceil(
             $config->max_initial_planets + min(
                 $planetPerTech,
                 $this->getAstroTech($USER) * $config->planets_per_tech,
             ),
         );
+
+        return $maxPlanets + (int) (GovernmentService::effectsForUser($this->db, (int) $USER['id'])['colony_slots'] ?? 0);
     }
 
     /**

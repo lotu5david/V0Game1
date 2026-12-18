@@ -1640,3 +1640,8 @@ Technical changes per step, newest last (started with the migration to PHP 8.4, 
 ## 204. Release 1.26.16
 
 - `install/VERSION` 1.26.16 (tag `v1.26.16`): performance rounds (199, 200), admin layout and UX pass (201), upstream ports with translations for all 22 locales (202, migrations 1795601000–1795601100), README benchmark against pr0game (203).
+
+## 206. Universe 1 gameplay sections
+
+- Added BioLab research and queued upgrades, expedition-earned progression currencies, Government doctrine selection with gameplay effects, and Commander Academy upgrades gated by Government Center, Command Center and Planetary Shipyard levels.
+- Government Center G.E.L.D. income now accumulates against available energy and persists on the player account; migration 1797600700 adds the currency fraction field.

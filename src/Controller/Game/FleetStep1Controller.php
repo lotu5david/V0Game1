@@ -29,6 +29,7 @@ use App\Game\Assembly\DatabaseUnitInventory;
 use App\Game\Assembly\FleetSnapshotMath;
 use App\Game\Assembly\FleetCompositionView;
 use App\Game\Core\UniverseRuleset;
+use App\Game\Government\GovernmentService;
 
 /** Fleet dispatch, step 1: target coordinates, speed and shortcuts (modes: show, saveShortcuts, checkTarget). */
 #[\App\Controller\RequireModule('MODULE_FLEET_TABLE')]
@@ -105,8 +106,9 @@ class FleetStep1Controller extends AbstractGameController
 
         if (UniverseRuleset::for((int) ($USER['universe'] ?? 0))->hasNewEconomy()) {
             $units = $this->takenNewEconomyUnits($Fleet);
+            $effects = GovernmentService::effectsForUser($this->db, (int) $USER['id']);
             return [
-                'fleetroom'         => floatToString(FleetSnapshotMath::capacity($units)),
+                'fleetroom'         => floatToString(FleetSnapshotMath::capacity($units, $effects)),
                 'gamespeed'         => $this->fleetFunctions()->getGameSpeedFactor(),
                 'fleetspeedfactor'  => 1,
                 'planet'            => [
@@ -115,7 +117,7 @@ class FleetStep1Controller extends AbstractGameController
                     'planet' => $PLANET['planet'],
                     'planet_type' => $PLANET['planet_type'],
                 ],
-                'maxspeed'          => FleetSnapshotMath::fleetSpeed($units),
+                'maxspeed'          => FleetSnapshotMath::fleetSpeed($units, $effects),
                 'ships'             => FleetSnapshotMath::shipInfo($units),
                 'fleetMinDuration'  => MIN_FLEET_TIME,
             ];
@@ -249,6 +251,12 @@ class FleetStep1Controller extends AbstractGameController
                 }
             }
         }
+
+        $FleetRoom = GovernmentService::applyPercent(
+            $FleetRoom,
+            GovernmentService::effectsForUser($this->db, (int) $this->state->USER['id']),
+            'ship_cargo_capacity_percent',
+        );
 
         return [$Fleet, $FleetRoom];
     }
@@ -875,7 +883,9 @@ class FleetStep1Controller extends AbstractGameController
         }
         $units = FleetSnapshotMath::takeParkedByHull($parked, array_map('intval', $Fleet)) ?? [];
 
-        return [$Fleet, FleetSnapshotMath::capacity($units)];
+        $effects = GovernmentService::effectsForUser($this->db, (int) $this->state->USER['id']);
+
+        return [$Fleet, FleetSnapshotMath::capacity($units, $effects)];
     }
 
     /**

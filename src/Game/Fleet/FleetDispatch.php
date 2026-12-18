@@ -16,6 +16,7 @@ use App\Game\Market\EmailVerificationGate;
 use App\Game\Market\MarketAsset;
 use App\Game\Market\MarketEquivalence;
 use App\Game\Market\PeerVolumeLimit;
+use App\Game\Government\GovernmentService;
 
 use App\Game\Enum\Mission;
 use App\Game\Engagement\MapContent\NpcTargets;
@@ -562,8 +563,16 @@ class FleetDispatch
                     $counts,
                 ) ?? [];
             }
-            $this->fleetMaxSpeed = FleetSnapshotMath::fleetSpeed($this->selectedUnits);
-            $this->duration = $this->fleetFunctions()->missionDurationFor($this->fleetSpeed, $this->fleetMaxSpeed, $this->distance, $SpeedFactor, $userModel);
+            $effects = GovernmentService::effectsForUser($this->db, (int) $USER['id']);
+            $this->fleetMaxSpeed = FleetSnapshotMath::fleetSpeed($this->selectedUnits, $effects);
+            $this->duration = $this->fleetFunctions()->missionDurationFor(
+                $this->fleetSpeed,
+                $this->fleetMaxSpeed,
+                $this->distance,
+                $SpeedFactor,
+                $userModel,
+                (int) $this->targetGalaxy !== (int) $this->state->PLANET['galaxy'],
+            );
             $honor = 1.0;
             $relic = 1.0;
             if (method_exists($this, 'honorPoints')) {
@@ -572,11 +581,26 @@ class FleetDispatch
             if (method_exists($this, 'relicBonus')) {
                 $relic = (float) $this->relicBonus()->reductionFactor((int) $USER['id'], (int) $USER['universe'], (int) $this->state->PLANET['id'], \App\Game\Engagement\Relics\RelicCatalog::FUEL);
             }
-            $this->consumption = FleetSnapshotMath::fleetConsumption($this->selectedUnits, (int) $this->duration, (int) $this->distance, $SpeedFactor, $honor, $relic);
-            $this->fleetStorage = FleetSnapshotMath::capacity($this->selectedUnits);
+            $this->consumption = FleetSnapshotMath::fleetConsumption(
+                $this->selectedUnits,
+                (int) $this->duration,
+                (int) $this->distance,
+                $SpeedFactor,
+                $honor,
+                $relic,
+                $effects,
+            );
+            $this->fleetStorage = FleetSnapshotMath::capacity($this->selectedUnits, $effects);
         } else {
         $this->fleetMaxSpeed = $this->fleetFunctions()->fleetMaxSpeedFor($this->fleetArray, $userModel);
-        $this->duration = $this->fleetFunctions()->missionDurationFor($this->fleetSpeed, $this->fleetMaxSpeed, $this->distance, $SpeedFactor, $userModel);
+        $this->duration = $this->fleetFunctions()->missionDurationFor(
+            $this->fleetSpeed,
+            $this->fleetMaxSpeed,
+            $this->distance,
+            $SpeedFactor,
+            $userModel,
+            (int) $this->targetGalaxy !== (int) $this->state->PLANET['galaxy'],
+        );
         $this->consumption = $this->fleetFunctions()->fleetConsumptionFor($this->fleetArray, $this->duration, $this->distance, $userModel, $SpeedFactor, startPlanetId: (int) $this->state->PLANET['id']);
         }
 

@@ -187,6 +187,10 @@ const RESOURCE_WAREHOUSE = 22;
 /** 资源地堡. New-economy building; id 36 was unused. */
 const RESOURCE_BUNKER = 36;
 const RESEARCH_LABORATORY = 31;
+const SCIENCE_NETWORK = 156;
+const GOVERNMENT_CENTER = 157;
+const COMMAND_CENTER = 158;
+const PLANETARY_SHIPYARD = 159;
 const TERRAFORMER = 33;
 const REPAIR_DOCK = 35;
 const MOONBASE = 41;
@@ -271,6 +275,10 @@ const DEUTERIUM_PROC_TECH = 133;
 const FUEL_EFFICIENCY_TECH = 134;
 /** 物质分离, unlocks the silica extractor together with research lab 1 and warehouse 2. Id 135 was unused. */
 const MATTER_SEPARATION_TECH = 135;
+const MATTER_COMPRESSION_TECH = 137;
+const NEURAL_NETWORKS_TECH = 139;
+const GOVERNMENT_NETWORK_TECH = 149;
+const ROBOT_ENGINEERING_TECH = 152;
 const GRAVITON_TECH = 199;
 
 //achievements (ids hidden on the achievements page; every achievement has a trigger now, 8/11/55 are granted by admins)

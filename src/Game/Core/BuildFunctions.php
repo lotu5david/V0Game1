@@ -23,6 +23,7 @@ use App\Game\Economy\NewEconomyContentPolicy;
 
 use App\Game\Engagement\Events\EventModifiers;
 use App\Game\Engagement\Relics\RelicCatalog;
+use App\Game\Government\GovernmentService;
 use App\Game\Model\FieldProjection;
 use App\Game\Model\Planet;
 use App\Game\Model\User;
@@ -179,6 +180,19 @@ class BuildFunctions
             );
         }
 
+        $effects = GovernmentService::effectsForUser($this->db, $user->id);
+        $costPercent = 0.0;
+        if ($elements->isResearch($element)) {
+            $costPercent = (float) ($effects['research_cost_percent'] ?? 0);
+        } elseif ($element === 210) {
+            $costPercent = (float) ($effects['drone_cost_percent'] ?? 0);
+        }
+        if ($costPercent !== 0.0) {
+            foreach ($price as $resourceId => $amount) {
+                $price[$resourceId] = GovernmentService::applyPercent($amount, ['cost_percent' => $costPercent], 'cost_percent');
+            }
+        }
+
         return $price;
     }
 
@@ -204,7 +218,19 @@ class BuildFunctions
             return true;
         }
 
+        $effects = GovernmentService::effectsForUser($this->db, $user->id);
         foreach ($this->elements()->get($element)->requirements as $reqElement => $eleLevel) {
+            if ($reqElement === RESEARCH_LABORATORY) {
+                $availableLabLevels = $planet->labNetwork === null
+                    ? $planet->level(RESEARCH_LABORATORY)
+                    : array_sum(array_filter($planet->labNetwork, static fn(int $level): bool => $level >= $eleLevel));
+                $availableLabLevels += $planet->level(SCIENCE_NETWORK);
+                $availableLabLevels += (int) ($effects['science_network_research_access_levels'] ?? 0);
+                if ($availableLabLevels < $eleLevel) {
+                    return false;
+                }
+                continue;
+            }
             if (
                 ($user->has($reqElement) && $user->level($reqElement) < $eleLevel)
                 || ($planet->has($reqElement) && $planet->level($reqElement) < $eleLevel)
@@ -318,6 +344,21 @@ class BuildFunctions
             $planet->id,
             $elements->isResearch($element) ? RelicCatalog::RESEARCH_TIME : ($elements->isHangarUnit($element) ? RelicCatalog::SHIPYARD_TIME : RelicCatalog::BUILD_TIME),
         );
+
+        $effects = GovernmentService::effectsForUser($this->db, $user->id);
+        $timePercent = 0.0;
+        if ($elements->isResearch($element)) {
+            $timePercent += (float) ($effects['research_time_percent'] ?? 0);
+        }
+        if ($elements->isHangarUnit($element)) {
+            $timePercent += (float) ($effects['ship_build_time_percent'] ?? 0);
+            if ($this->getType($element) === 'military') {
+                $timePercent += (float) ($effects['combat_ship_build_time_percent'] ?? 0);
+            }
+        }
+        if ($timePercent !== 0.0) {
+            $time = GovernmentService::applyPercent($time, ['time_percent' => $timePercent], 'time_percent');
+        }
 
         if ($forDestroy) {
             $time = floor($time * 1300);

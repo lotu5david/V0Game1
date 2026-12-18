@@ -8,7 +8,8 @@ use Symfony\Component\HttpFoundation\Response;
 /** LYRA, the text-only adjutant: the idle remark the browser asks for when the player has been inactive in the tab for a while. */
 class LyraController extends AbstractGameController
 {
-    protected bool $disableEcoSystem = true;
+    /** @var bool */
+    protected $disableEcoSystem = true;
 
     public function initialize(): void
     {

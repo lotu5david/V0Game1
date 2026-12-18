@@ -6,6 +6,7 @@ namespace App\Game\Core;
 
 use App\Game\Engagement\Events\EventModifiers;
 use App\Game\Engagement\Relics\RelicCatalog;
+use App\Game\Government\GovernmentService;
 use App\Game\Enum\PlanetType;
 use App\Game\Model\Planet;
 use App\Game\Model\ProductionResult;
@@ -95,6 +96,10 @@ class ResourceProduction
         if ($relics !== '') {
             $hash[] = $relics;
         }
+        $governmentEffects = GovernmentService::effectsForUser($this->db, $user->id);
+        if ($governmentEffects !== []) {
+            $hash[] = 'government' . json_encode($governmentEffects);
+        }
 
         return md5(implode('::', $hash));
     }
@@ -147,7 +152,10 @@ class ResourceProduction
         // relic bonuses of the planet (empty without relics or with the feature off: nothing below changes then)
         $relicBonus = $this->relicBonus()->forPlanet($user->id, $user->universe, $planet->id);
         $relics = $relicBonus['values'];
+        $governmentEffects = GovernmentService::effectsForUser($this->db, $user->id);
         $storageFactor = 1 + ($relics[RelicCatalog::STORAGE] ?? 0) / 100;
+        $storageFactor *= max(0, 1 + (float) ($governmentEffects['storage_capacity_percent'] ?? 0) / 100);
+        $miningLevels = (int) ($governmentEffects['mining_efficiency_levels'] ?? 0);
 
         $out['metal_max'] = $temp[901]['max'] * $config->storage_multiplier * $storageFactor;
         $out['crystal_max'] = $temp[902]['max'] * $config->storage_multiplier * $storageFactor;
@@ -155,9 +163,17 @@ class ResourceProduction
 
         // the configured base energy production is added on planets only (moons get no basic income)
         $energyBasic = $planet->isMoon() ? 0 : $config->energy_basic_income * $config->energy_multiplier;
-        $out['energy'] = round($temp[911]['plus'] * $config->energy_multiplier * (1 + ($relics[RelicCatalog::ENERGY] ?? 0) / 100) + $energyBasic);
+        $out['energy'] = round(GovernmentService::applyPercent(
+            $temp[911]['plus'] * $config->energy_multiplier * (1 + ($relics[RelicCatalog::ENERGY] ?? 0) / 100) + $energyBasic,
+            $governmentEffects,
+            'energy_output_percent',
+        ));
         // both figures are stored rounded (double(50,0)), so the throttle must use the rounded values too
-        $out['energy_used'] = round($temp[911]['minus'] * $config->energy_multiplier);
+        $out['energy_used'] = round(GovernmentService::applyPercent(
+            $temp[911]['minus'] * $config->energy_multiplier,
+            $governmentEffects,
+            'energy_consumption_percent',
+        ));
         // Without energy consumers (all mines off) there is nothing to throttle, but the fusion plant still burns its
         // deuterium (like OGame, the reactor runs at its set level regardless of consumers), so production is not zeroed.
         $energyUsed = abs($out['energy_used']);
@@ -169,15 +185,15 @@ class ResourceProduction
         // $temp[x]['plus'] regular growth, (1 + 0.02 * tech) maximiser, $prodLevel energy factor on deficit,
         // $temp[x]['minus'] consumption (deuterium), resource_multiplier economy speed
         $out['metal_perhour'] = (
-            ($temp[901]['plus'] * $metalBonus) * (1 + 0.02 * $user->level(METAL_PROC_TECH)) * $prodLevel * $catchUp + $temp[901]['minus']
+            ($temp[901]['plus'] * $metalBonus) * (1 + 0.02 * ($user->level(METAL_PROC_TECH) + $miningLevels)) * $prodLevel * $catchUp + $temp[901]['minus']
         ) * ($config->resource_multiplier / 2500);
 
         $out['crystal_perhour'] = (
-            ($temp[902]['plus'] * $crystalBonus) * (1 + 0.02 * $user->level(CRYSTAL_PROC_TECH)) * $prodLevel * $catchUp + $temp[902]['minus']
+            ($temp[902]['plus'] * $crystalBonus) * (1 + 0.02 * ($user->level(CRYSTAL_PROC_TECH) + $miningLevels)) * $prodLevel * $catchUp + $temp[902]['minus']
         ) * ($config->resource_multiplier / 2500);
 
         $out['deuterium_perhour'] = (
-            ($temp[903]['plus'] * $deuteriumBonus) * (1 + 0.02 * $user->level(DEUTERIUM_PROC_TECH)) * $prodLevel * $catchUp + $deuteriumUse
+            ($temp[903]['plus'] * $deuteriumBonus) * (1 + 0.02 * ($user->level(DEUTERIUM_PROC_TECH) + $miningLevels)) * $prodLevel * $catchUp + $deuteriumUse
         ) * ($config->resource_multiplier / 2500);
 
         return $out;
@@ -207,13 +223,15 @@ class ResourceProduction
         $efficiency = max(0, $energy / $energyUsed);
         $temp = $this->sumBuildings($user, $planet);
         $relicBonus = $this->relicBonus()->forPlanet($user->id, $user->universe, $planet->id);
+        $governmentEffects = GovernmentService::effectsForUser($this->db, $user->id);
+        $miningLevels = (int) ($governmentEffects['mining_efficiency_levels'] ?? 0);
         [$metalBonus, $crystalBonus, $deuteriumBonus, $catchUp] = $this->productionBonuses($user, $planet, $config, $relicBonus);
         $bonus = [RESOURCE_METAL => $metalBonus, RESOURCE_CRYSTAL => $crystalBonus, RESOURCE_DEUT => $deuteriumBonus];
         $procTech = [RESOURCE_METAL => METAL_PROC_TECH, RESOURCE_CRYSTAL => CRYSTAL_PROC_TECH, RESOURCE_DEUT => DEUTERIUM_PROC_TECH];
 
         $loss = [];
         foreach ($bonus as $id => $factor) {
-            $loss[$id] = $temp[$id]['plus'] * $factor * (1 + 0.02 * $user->level($procTech[$id])) * $catchUp
+            $loss[$id] = $temp[$id]['plus'] * $factor * (1 + 0.02 * ($user->level($procTech[$id]) + $miningLevels)) * $catchUp
                 * (1 - $efficiency) * ($config->resource_multiplier / 2500);
         }
 
@@ -268,6 +286,11 @@ class ResourceProduction
         $metalBonus *= 1 + ($relicBonus['production'][RelicCatalog::METAL] ?? 0) / 100;
         $crystalBonus *= 1 + ($relicBonus['production'][RelicCatalog::CRYSTAL] ?? 0) / 100;
         $deuteriumBonus *= 1 + ($relicBonus['production'][RelicCatalog::DEUTERIUM] ?? 0) / 100;
+        $effects = GovernmentService::effectsForUser($this->db, $user->id);
+        $governmentProduction = max(0, 1 + (float) ($effects['resource_production_percent'] ?? 0) / 100);
+        $metalBonus *= $governmentProduction;
+        $crystalBonus *= $governmentProduction;
+        $deuteriumBonus *= $governmentProduction;
 
         return [$metalBonus, $crystalBonus, $deuteriumBonus, $catchUp];
     }
@@ -396,6 +419,9 @@ class ResourceProduction
                 ':limit'    => $user->level(INTERGALACTIC_TECH),
                 ':planetId' => $planet->id,
                 ':userId'   => $user->id,
+                'government_effects' => $user->id > 0
+                    ? GovernmentService::effectsForUser($this->db, $user->id)
+                    : [],
             ]);
 
             foreach ($researchResult as $researchRow) {
@@ -562,6 +588,7 @@ class ResourceProduction
             'now' => (int) ($this->state->runtime->timestamp ?? time()),
             'miner' => $user->minerEnabled && !$user->vacation,
             'vacation' => $user->vacation,
+            'government_effects' => GovernmentService::effectsForUser($this->db, $user->id),
         ]);
     }
 

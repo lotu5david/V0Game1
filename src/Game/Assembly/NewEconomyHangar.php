@@ -35,6 +35,7 @@ final class NewEconomyHangar
             new DatabaseBlueprintStore($db),
             new DatabaseBuildQueueStore($db),
             new DatabaseUnitInventory($db),
+            db: $db,
         );
     }
 

@@ -4,6 +4,7 @@ namespace App\Game\Missions\Expedition;
 
 use App\Game\AdvancedStats\AdvancedStatsEnum;
 use App\Game\Engagement\Events\EventModifiers;
+use App\Game\Government\GovernmentService;
 
 /**
  * Expedition event "found resources": by card size picks a flavour text and a factor, draws which resource (by the
@@ -94,6 +95,11 @@ class ExpeditionResourceEvent extends ExpeditionEvent
 
         // universe event (expedition finds +x %): scales the drawn factor, the cargo room limit below still holds
         $factor *= $this->eventModifiers()->factor((int) $this->fleet['universe'], EventModifiers::EXPEDITION_FIND) * $this->relicFindFactor(); // + relics of the start planet
+        $factor = GovernmentService::applyPercent(
+            $factor,
+            GovernmentService::effectsForUser($this->db, (int) $this->fleet['owner']),
+            'excursion_reward_percent',
+        );
 
         $maxRes = $this->fleetFunctions()->calculateMaxFactorRes($this->fleet['universe']);
         $foundResources = $factor * max(min($fleetPoints, $maxRes), 200);

@@ -12,6 +12,7 @@ use App\Game\Assembly\BlueprintService;
 use App\Game\Assembly\NewEconomyHangar;
 use App\Game\Core\UniverseRuleset;
 use App\Game\Economy\CommandGoalHooks;
+use App\Game\Government\GovernmentService;
 use App\Routing\GameRoute;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -315,7 +316,9 @@ class AssemblyController extends AbstractGameController
      */
     private function context(): array
     {
-        return (new AssemblyUnlock())->contextFromUserPlanet($this->state->USER, $this->state->PLANET);
+        $effects = GovernmentService::effectsForUser($this->db, (int) $this->state->USER['id']);
+
+        return (new AssemblyUnlock())->contextFromUserPlanet($this->state->USER, $this->state->PLANET, $effects);
     }
 
     private function service(): BlueprintService

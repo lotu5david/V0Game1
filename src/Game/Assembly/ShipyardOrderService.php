@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Game\Assembly;
 
+use App\Game\Core\Database;
+use App\Game\Government\GovernmentService;
+
 /**
  * Place hangar orders from active blueprints and complete them into one
  * inventory row per ship or turret. Order quantity is a batch only.
@@ -17,6 +20,7 @@ final class ShipyardOrderService
         private UnitInventory $units,
         private AssemblyValidator $validator = new AssemblyValidator(),
         private AssemblyCatalog $catalog = new AssemblyCatalog(),
+        private ?object $db = null,
     ) {
     }
 
@@ -64,6 +68,14 @@ final class ShipyardOrderService
         $factory = $this->catalog->applyFactoryBonus($stats, $this->techsFromPlanetUser($planet), $kind);
         $hash = $this->validator->designHash((string) $bp['hull_key'], $bp['parts'] ?? [], $factory);
         $timeActual = $this->catalog->buildTimeActual($time1x, $shipyardSpeed);
+        if ($this->db instanceof Database) {
+            $effects = GovernmentService::effectsForUser($this->db, $userId);
+            $timePercent = (float) ($effects['ship_build_time_percent'] ?? 0);
+            if ($kind === AssemblyCatalog::KIND_SHIP && in_array((string) $bp['hull_key'], ['escort', 'raider', 'cruiser', 'battleship', 'fortress'], true)) {
+                $timePercent += (float) ($effects['combat_ship_build_time_percent'] ?? 0);
+            }
+            $timeActual = GovernmentService::applyPercent($timeActual, ['time_percent' => $timePercent], 'time_percent');
+        }
 
         $total = [];
         foreach (['metal', 'crystal', 'deut', 'silica'] as $k) {

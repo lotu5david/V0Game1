@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Game\Assembly;
 
+use App\Game\Government\GovernmentService;
+
 /**
  * New-economy fleet cargo, speed and 重氢 (U+6C18) consumption from ship_units factory snapshots.
  * Does not read fleets.ships or the classic ship table. Does not change official travel-time / fleet_speed rules.
@@ -57,23 +59,25 @@ final class FleetSnapshotMath
 
     /**
      * @param list<array<string, mixed>> $units
+     * @param array<string, int|float|string|array<string, int>> $governmentEffects
      */
-    public static function capacity(array $units): int
+    public static function capacity(array $units, array $governmentEffects = []): int
     {
         $sum = 0;
         foreach ($units as $unit) {
             $sum += self::cargoOf($unit);
         }
 
-        return $sum;
+        return (int) floor(GovernmentService::applyPercent($sum, $governmentEffects, 'ship_cargo_capacity_percent'));
     }
 
     /**
      * Slowest participating ship. Empty fleet is 0.
      *
      * @param list<array<string, mixed>> $units
+     * @param array<string, int|float|string|array<string, int>> $governmentEffects
      */
-    public static function fleetSpeed(array $units): int
+    public static function fleetSpeed(array $units, array $governmentEffects = []): int
     {
         if ($units === []) {
             return 0;
@@ -81,6 +85,13 @@ final class FleetSnapshotMath
         $min = null;
         foreach ($units as $unit) {
             $speed = self::speedOf($unit);
+            if (($unit['hull_key'] ?? '') !== 'drone' || empty($governmentEffects['excludes_drones'])) {
+                $speedPercent = (float) ($governmentEffects['ship_speed_percent'] ?? 0);
+                if (in_array((string) ($unit['hull_key'] ?? ''), ['hauler', 'recycler', 'colonizer', 'scout'], true)) {
+                    $speedPercent += (float) ($governmentEffects['transport_speed_percent'] ?? 0);
+                }
+                $speed = (int) floor($speed * max(0, 1 + $speedPercent / 100));
+            }
             $min = $min === null ? $speed : min($min, $speed);
         }
 
@@ -138,6 +149,7 @@ final class FleetSnapshotMath
      * Honor / relic factors are optional (default 1). Classic drive and fuel-efficiency techs are not applied.
      *
      * @param list<array<string, mixed>> $units
+     * @param array<string, int|float|string|array<string, int>> $governmentEffects
      */
     public static function fleetConsumption(
         array $units,
@@ -146,6 +158,7 @@ final class FleetSnapshotMath
         int|float $gameSpeed,
         float $honorBoost = 1.0,
         float $relicFuel = 1.0,
+        array $governmentEffects = [],
     ): float {
         $consumption = 0.0;
         foreach ($units as $unit) {
@@ -158,7 +171,11 @@ final class FleetSnapshotMath
             $consumption += $basic * $missionDistance / 35000 * (($spd / 10) + 1) * (($spd / 10) + 1);
         }
 
-        return (float) (round($consumption * $honorBoost * $relicFuel) + 1);
+        $consumption = round($consumption * $honorBoost * $relicFuel) + 1;
+        $consumption = GovernmentService::applyPercent($consumption, $governmentEffects, 'fleet_fuel_consumption_percent');
+        $consumption = GovernmentService::applyPercent($consumption, $governmentEffects, 'fuel_consumption_percent');
+
+        return (float) $consumption;
     }
 
     /**
@@ -392,7 +409,11 @@ final class FleetSnapshotMath
         return (int) max(0, min($requested, $stock, $room));
     }
 
-        public static function shipInfo(array $units): array
+    /**
+     * @param list<array<string, mixed>> $units
+     * @return array<string, array{consumption: int, speed: int, amount: string}>
+     */
+    public static function shipInfo(array $units): array
     {
         $info = [];
         foreach ($units as $unit) {

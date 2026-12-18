@@ -72,16 +72,19 @@ abstract class AbstractBattleEngine implements BattleEngineInterface
         foreach ($fleets as $fleetID => $attacker) {
 
             // init techs
-            $attTech = (1 + (0.1 * $attacker['player']['military_tech']));
-            $shieldTech = (1 + (0.1 * $attacker['player']['shield_tech']));
-            $armorTech = (1 + (0.1 * $attacker['player']['defence_tech']));
+            $combatTechs = BattleTechs::fromPlayer($attacker['player']);
+            $planetDefense = $fleetID == 0;
+            $attTech = $combatTechs->attackMultiplier();
+            $shieldTech = $combatTechs->shieldMultiplier($planetDefense);
+            $armorTech = $combatTechs->armorMultiplier($planetDefense);
 
             $fleets[$fleetID]['techs'] = [$attTech, $shieldTech, $armorTech];
 
             foreach ($attacker['unit'] as $element => $amount) {
+                $civilianShip = in_array((int) $element, $e->shipTypeIds('civil'), true);
                 $attArray[$fleetID][$element]['def'] = $amount * ($e->cost($element)->metal + $e->cost($element)->crystal) / 10 * $armorTech;
                 $attArray[$fleetID][$element]['shield'] = $amount * ($e->combat($element)->shield) * $shieldTech;
-                $attArray[$fleetID][$element]['att'] = $amount * ($e->combat($element)->attack) * $attTech;
+                $attArray[$fleetID][$element]['att'] = $amount * ($e->combat($element)->attack) * $combatTechs->attackMultiplier($civilianShip);
             }
         }
 

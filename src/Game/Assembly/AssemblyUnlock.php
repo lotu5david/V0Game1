@@ -17,22 +17,27 @@ final class AssemblyUnlock
     /**
      * @param array<string, mixed> $user
      * @param array<string, mixed> $planet
+     * @param array<string, int|float|string|array<string, int>> $governmentEffects
      * @return array{buildings: array<string, int>, techs: array<string, int>, silica_unlocked: bool}
      */
-    public function contextFromUserPlanet(array $user, array $planet): array
+    public function contextFromUserPlanet(array $user, array $planet, array $governmentEffects = []): array
     {
         $buildings = [];
         foreach (AssemblyCatalog::BUILDING_COLUMNS as $key => $col) {
-            $buildings[$key] = $this->readLevel($planet, $col, AssemblyCatalog::BUILDING_IDS[$key] ?? 0);
+            $buildings[$key] = $this->readLevel($planet, $col, AssemblyCatalog::BUILDING_IDS[$key]);
         }
         $techs = [];
         foreach (AssemblyCatalog::TECH_COLUMNS as $key => $col) {
-            $techs[$key] = $this->readLevel($user, $col, AssemblyCatalog::TECH_IDS[$key] ?? 0);
+            $techs[$key] = $this->readLevel($user, $col, AssemblyCatalog::TECH_IDS[$key]);
         }
+        $assemblyLevels = $governmentEffects['assembly_research_levels'] ?? [];
+        $techs['matter_compression'] += (int) ($assemblyLevels['matter_compression'] ?? 0);
+        $techs['hull_structure'] += (int) ($assemblyLevels['chassis_integrity'] ?? 0);
+        $techs['weapon_theory'] += (int) ($assemblyLevels['weapon_research'] ?? 0);
         $lab = $this->readLevel($planet, 'laboratory', defined('RESEARCH_LABORATORY') ? (int) RESEARCH_LABORATORY : 6);
         $warehouse = $this->readLevel($planet, 'metal_store', defined('RESOURCE_WAREHOUSE') ? (int) RESOURCE_WAREHOUSE : 22);
         // Same P0 rule: 科研枢纽 1 + 物质分离 1 + 资源仓库 2.
-        $silica = $lab >= 1 && ((int) ($techs['matter_separation'] ?? 0)) >= 1 && $warehouse >= 2;
+        $silica = $lab >= 1 && $techs['matter_separation'] >= 1 && $warehouse >= 2;
 
         return [
             'buildings' => $buildings,
@@ -86,6 +91,7 @@ final class AssemblyUnlock
 
     /**
      * @param array{buildings?: array<string, int>, techs?: array<string, int>, silica_unlocked?: bool} $context
+     * @return array{ok: bool, missing: list<string>}
      */
     public function hullUnlocked(string $hullKey, array $context): array
     {
@@ -106,6 +112,7 @@ final class AssemblyUnlock
 
     /**
      * @param array{buildings?: array<string, int>, techs?: array<string, int>, silica_unlocked?: bool} $context
+     * @return array{ok: bool, missing: list<string>}
      */
     public function partUnlocked(string $partKey, array $context): array
     {

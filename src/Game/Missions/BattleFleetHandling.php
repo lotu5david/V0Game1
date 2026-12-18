@@ -25,6 +25,7 @@ use App\Game\Assembly\BlueprintCombatBridge;
 use App\Game\Assembly\BlueprintCombatMapper;
 use App\Game\Assembly\DatabaseUnitInventory;
 use App\Game\Core\UniverseRuleset;
+use App\Game\Government\GovernmentService;
 use OutOfRangeException;
 
 /**
@@ -47,6 +48,7 @@ trait BattleFleetHandling
      */
     protected function collectParticipants(array $targetUser, array $targetPlanet): BattleSetup
     {
+        $targetUser['government_effects'] = GovernmentService::effectsForUser($this->db, (int) $targetUser['id']);
         $userAttack = [];
         $userDefend = [];
 
@@ -180,6 +182,9 @@ trait BattleFleetHandling
             $player = $this->db->selectSingle($sql, [
                 ':userId'   => $fleetDetail['owner'],
             ]);
+            if (!empty($player)) {
+                $player['government_effects'] = GovernmentService::effectsForUser($this->db, (int) $player['id']);
+            }
 
             $units = $this->fleetFunctions()->unserialize($fleetDetail['ships']);
             $overrides = [];

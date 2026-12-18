@@ -7,6 +7,7 @@ namespace App\Game\Engagement\Relics;
 use App\Game\Core\ConfigRegistry;
 use App\Game\Core\Database;
 use App\Game\Core\Singleton;
+use App\Game\Government\GovernmentService;
 
 /**
  * The relic bonuses of a planet: relic stats plus the set bonuses of the pieces on the planet, multiplied by the
@@ -87,7 +88,7 @@ final class RelicBonus
      * @param float $power relics_power_percent
      * @return array{values: array<string, float>, capped: array<string, bool>, sets: array<string, int>, production: array<string, float>} bonus per stat after power and caps (only stats above 0), whether the cap cut it, pieces per set, and the effective mine bonus per resource: min(cap of the resource, resource + all resources)
      */
-    public static function compute(array $relics, array $config, float $power): array
+    public static function compute(array $relics, array $config, float $power, float $strengthPercent = 0, float $strengthCapPercent = 100): array
     {
         $sum = [];
         $pieces = [];
@@ -116,8 +117,8 @@ final class RelicBonus
         $values = [];
         $capped = [];
         foreach ($sum as $stat => $value) {
-            $value *= $power / 100;
-            $cap = (float) ($config['caps'][$stat] ?? RelicCatalog::MAX_VALUE);
+            $value *= ($power / 100) * (1 + max(0, $strengthPercent) / 100);
+            $cap = min((float) ($config['caps'][$stat] ?? RelicCatalog::MAX_VALUE), max(0, $strengthCapPercent));
             $capped[$stat] = $value > $cap + 1e-9;
             $value = round(min($value, $cap), 4);
             if ($value > 0) {
@@ -148,12 +149,15 @@ final class RelicBonus
         $key = $userId . ':' . $planetId;
         if (!isset(self::$computed[$key])) {
             $relics = $this->equippedOf($userId)[$planetId] ?? [];
+            $governmentEffects = $relics === [] ? [] : GovernmentService::effectsForUser($this->db, $userId);
             self::$computed[$key] = $relics === []
                 ? self::NONE
                 : self::compute(
                     $relics,
                     (new RelicCatalog($this->db, $this->configs, $this->state))->config($universe),
                     (float) ($this->configs->get($universe)->relics_power_percent ?? 100),
+                    (float) ($governmentEffects['installed_relic_strength_percent'] ?? 0),
+                    (float) ($governmentEffects['installed_relic_strength_cap_percent'] ?? 100),
                 );
         }
 

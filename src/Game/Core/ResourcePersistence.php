@@ -121,6 +121,8 @@ class ResourcePersistence
             ':b_tech_id'            => $USER['b_tech_id'],
             ':b_tech_planet'        => $USER['b_tech_planet'],
             ':b_tech_queue'         => $USER['b_tech_queue'],
+            ':soft_currency'        => (int) ($USER['soft_currency'] ?? 0),
+            ':soft_currency_frac'   => (float) ($USER['soft_currency_frac'] ?? 0),
         ];
     }
 
@@ -274,7 +276,9 @@ class ResourcePersistence
 		u.b_tech = :b_tech,
 		u.b_tech_id = :b_tech_id,
 		u.b_tech_planet = :b_tech_planet,
-		u.b_tech_queue = :b_tech_queue
+		u.b_tech_queue = :b_tech_queue,
+		u.soft_currency = :soft_currency,
+		u.soft_currency_frac = :soft_currency_frac
 		' . implode("\n", $columns) . '
 		WHERE p.id = :planetId AND u.id = :userId;';
     }

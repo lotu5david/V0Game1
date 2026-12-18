@@ -111,6 +111,18 @@ final class RelicBonusTest extends TestCase
         $this->assertSame([], RelicBonus::compute($relics, $this->config, 0.0)['values']);
     }
 
+    public function testGovernmentAttunementStrengthensInstalledRelicsUpToItsCap(): void
+    {
+        $relic = $this->relic('wanderer', 'metal', 4.0);
+        $strengthened = RelicBonus::compute([$relic], $this->config, 100.0, 10.0, 100.0);
+        $this->assertSame(4.4, $strengthened['values']['metal']);
+
+        $this->config['caps']['metal'] = 200.0;
+        $relics = array_fill(0, 30, $this->relic('wanderer', 'metal', 4.0));
+        $capped = RelicBonus::compute($relics, $this->config, 100.0, 10.0, 100.0);
+        $this->assertSame(100.0, $capped['values']['metal']);
+    }
+
     public function testCapsHoldAndAreFlagged(): void
     {
         $relics = [$this->relic('wanderer', 'build_time', 2.0), $this->relic('wanderer', 'build_time', 2.0), $this->relic('wanderer', 'build_time', 2.0), $this->relic('wanderer', 'metal', 3.0)];

@@ -29,6 +29,7 @@ use App\Game\AdvancedStats\AdvancedStatsEnum;
 use App\Game\Assembly\DatabaseUnitInventory;
 use App\Game\Assembly\FleetSnapshotMath;
 use App\Game\Core\UniverseRuleset;
+use App\Game\Government\GovernmentService;
 
 /** Fleet shortcuts from the galaxy view (XHR): spy probes, recyclers and missiles, answered as JSON codes. */
 class FleetAjaxController extends AbstractGameController
@@ -171,20 +172,37 @@ class FleetAjaxController extends AbstractGameController
         );
         if (UniverseRuleset::for((int) ($this->state->USER['universe'] ?? 0))->hasNewEconomy()) {
             $units = $this->takenNewEconomyUnits($fleetArray);
-            $SpeedAllMin = FleetSnapshotMath::fleetSpeed($units);
-            $Duration = $this->fleetFunctions()->getMissionDuration(Mission::Missile->value, $SpeedAllMin, $Distance, $SpeedFactor, $this->state->USER);
+            $effects = GovernmentService::effectsForUser($this->db, (int) $this->state->USER['id']);
+            $SpeedAllMin = FleetSnapshotMath::fleetSpeed($units, $effects);
+            $userModel = $this->models()->user($this->state->USER);
+            $Duration = $this->fleetFunctions()->missionDurationFor(
+                Mission::Missile->value,
+                $SpeedAllMin,
+                $Distance,
+                $SpeedFactor,
+                $userModel,
+                (int) $targetData['galaxy'] !== (int) $this->state->PLANET['galaxy'],
+            );
             $honor = method_exists($this, 'honorPoints') ? (float) $this->honorPoints()->calculate_honorpoints_boost($this->state->USER['id']) : 1.0;
             $relic = 1.0;
             if (method_exists($this, 'relicBonus')) {
                 $relic = (float) $this->relicBonus()->reductionFactor((int) $this->state->USER['id'], (int) $this->state->USER['universe'], (int) $this->state->PLANET['id'], \App\Game\Engagement\Relics\RelicCatalog::FUEL);
             }
-            $consumption = FleetSnapshotMath::fleetConsumption($units, (int) $Duration, (int) $Distance, $SpeedFactor, $honor, $relic);
-            $room = FleetSnapshotMath::capacity($units);
+            $consumption = FleetSnapshotMath::fleetConsumption($units, (int) $Duration, (int) $Distance, $SpeedFactor, $honor, $relic, $effects);
+            $room = FleetSnapshotMath::capacity($units, $effects);
         } else {
         $SpeedAllMin = $this->fleetFunctions()->getFleetMaxSpeed($fleetArray, $this->state->USER);
-        $Duration = $this->fleetFunctions()->getMissionDuration(Mission::Missile->value, $SpeedAllMin, $Distance, $SpeedFactor, $this->state->USER);
+        $userModel = $this->models()->user($this->state->USER);
+        $Duration = $this->fleetFunctions()->missionDurationFor(
+            Mission::Missile->value,
+            $SpeedAllMin,
+            $Distance,
+            $SpeedFactor,
+            $userModel,
+            (int) $targetData['galaxy'] !== (int) $this->state->PLANET['galaxy'],
+        );
         $consumption = $this->fleetFunctions()->getFleetConsumption($fleetArray, $Duration, $Distance, $this->state->USER, $SpeedFactor, (int) $this->state->PLANET['id']);
-        $room = $this->fleetFunctions()->getFleetRoom($fleetArray);
+        $room = $this->fleetFunctions()->getFleetRoom($fleetArray, $this->models()->user($this->state->USER));
         }
 
         $UserDeuterium = $this->state->PLANET['deuterium'] - $consumption;

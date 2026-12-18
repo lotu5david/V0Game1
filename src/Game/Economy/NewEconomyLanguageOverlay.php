@@ -40,6 +40,10 @@ final class NewEconomyLanguageOverlay
             36 => '资源地堡',
             38 => '轨道船坞',
             39 => '护盾发生器',
+            SCIENCE_NETWORK => '科学网络',
+            GOVERNMENT_CENTER => '政府中心',
+            COMMAND_CENTER => '指挥中心',
+            PLANETARY_SHIPYARD => '行星船坞',
             21 => '船坞',
             135 => '物质分离',
 
@@ -75,6 +79,7 @@ final class NewEconomyLanguageOverlay
             149 => '政府网络',
             150 => '能量银行',
             151 => '戴森环',
+            152 => '机器人工程',
 
             RESOURCE_METAL => $r->playerName(RESOURCE_METAL),
             RESOURCE_CRYSTAL => $r->playerName(RESOURCE_CRYSTAL),
@@ -101,6 +106,10 @@ final class NewEconomyLanguageOverlay
             36 => '保护部分库存不被舰队掠夺。地堡额度内的资源不可被带走。',
             38 => '在轨道上部署和升级舰船装配设施，可加快舰船与防御单位建造。',
             39 => '为行星提供护盾保护，并提升防御设施承受连续攻击的能力。',
+            SCIENCE_NETWORK => '每级使全帝国研究时间缩短 5%。',
+            GOVERNMENT_CENTER => '生产账户货币星徽。',
+            COMMAND_CENTER => '增加金属收入；每 3 级增加一个舰队指挥位。',
+            PLANETARY_SHIPYARD => '解锁舰船建造；每级使 C0–C2 舰船建造时间缩短 10%。',
             135 => '物质分离。硅尘萃取厂的前置研究之一。',
 
             106 => '提升反间谍侦测与情报能力；间谍等级决定可见敌方舰队、建筑、研究和防御信息。',
@@ -132,6 +141,7 @@ final class NewEconomyLanguageOverlay
             147 => '提升星球地质稳定性，为大型设施和地面防御提供支持。',
             148 => '降低敌方针对本方舰队的漏洞利用效果，并提升反侦察能力。',
             149 => '解锁和强化政府网络、指挥官和星球管理功能。',
+            152 => '每级使所有星球建筑时间缩短 5%。',
             150 => '建立能量银行，提升电能储存、输出平衡和峰值效率。',
             151 => '解锁戴森环目标、建设阶段和最终轨道系统。',
 

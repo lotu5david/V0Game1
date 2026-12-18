@@ -15,8 +15,8 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class LiveStatusController extends AbstractGameController
 {
-    /** polls are read only: no resource update of the current planet */
-    protected bool $disableEcoSystem = true;
+    /** @var bool polls are read only: no resource update of the current planet */
+    protected $disableEcoSystem = true;
 
     /**
      * Returns `{ unread: int, hostile: { count, arrival, planetId, planetName, coords } | null }` for the
