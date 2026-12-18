@@ -296,6 +296,8 @@ final class NewEconomyLanguageOverlay
             'feature_commander_msg_infrastructure_integration_required' => '指挥中心建造需要政府中心和指挥中心的建筑目录映射。',
             'feature_commander_msg_insufficient_resources' => '指挥中心升级资源不足。',
             'feature_commander_msg_build_in_progress' => '指挥中心升级已在进行中。',
+            'feature_commander_build_before_refresh' => '请先通过游戏设施系统建造指挥中心，再刷新候选人。',
+            'feature_commander_no_candidates' => '暂无候选人。建造指挥中心后即可刷新。',
             'lm_overview' => '概览',
             'lm_buildings' => '基建',
             'lm_shipshard' => '船坞',

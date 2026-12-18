@@ -116,7 +116,7 @@
 						<button class="gameplay-button" type="submit" {% if snapshot.refresh_available_at > 0 and snapshot.refresh_available_at > current_timestamp %}disabled{% endif %}>{{ LNG.feature_commander_refresh_candidates|default('Refresh candidates · 24-hour cooldown') }}</button>
 					</form>
 				{% else %}
-					<p class="gameplay-empty">{{ LNG.feature_commander_build_before_refresh|default('Build an academy using the game infrastructure integration before refreshing candidates.') }}</p>
+					<p class="gameplay-empty">{{ LNG.feature_commander_build_before_refresh|default('Build a Command Center using the game infrastructure integration before refreshing candidates.') }}</p>
 				{% endif %}
 				{% if snapshot.candidates is not empty %}
 					<div class="gameplay-card-grid">
@@ -143,7 +143,7 @@
 						{% endfor %}
 					</div>
 				{% else %}
-					<p class="gameplay-empty">{{ LNG.feature_commander_no_candidates|default('No candidates available. Refresh when an academy exists.') }}</p>
+					<p class="gameplay-empty">{{ LNG.feature_commander_no_candidates|default('No candidates available. Refresh when a Command Center exists.') }}</p>
 				{% endif %}
 			</div>
 		</section>
