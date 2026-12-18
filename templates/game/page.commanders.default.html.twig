@@ -26,7 +26,7 @@
 			<span class="gameplay-panel__meta">{{ LNG.feature_commander_current_planet|default('Current planet') }}</span>
 		</header>
 		<div class="gameplay-panel__body">
-			<p class="gameplay-page__description">{{ LNG.feature_commander_upgrade_rules|default('Upgrades require Government Center 3, Command Center 3 and Planetary Shipyard 4. Level 1 costs 2,500 Metal, 15,000 Crystal and 2,000 Deuterium, taking 3 hours; each following level doubles cost and takes 1.92× longer.') }}</p>
+			<p class="gameplay-page__description">{{ LNG.feature_commander_upgrade_rules|default('Building or upgrading the Command Center facility requires Government Center level 3, Command Center building level 3 and Planetary Shipyard level 4. Level 1 costs 2,500 Metal, 15,000 Crystal and 2,000 Deuterium, taking 3 hours; each following level doubles cost and takes 1.92× longer.') }}</p>
 			{% if snapshot.academies is not empty %}
 				<div class="gameplay-card-grid">
 					{% for academy in snapshot.academies %}
@@ -42,12 +42,12 @@
 					{% endfor %}
 				</div>
 			{% else %}
-				<p class="gameplay-empty">{{ LNG.feature_commander_no_academy|default('No Command Center on this planet yet.') }}</p>
+				<p class="gameplay-empty">{{ LNG.feature_commander_no_academy|default('No Command Center facility has been built on this planet yet.') }}</p>
 			{% endif %}
 			<form action="{{ path('game_commanders_upgrade_academy') }}" method="post">
 				{{ csrf_field() }}
-				<button class="gameplay-button gameplay-button--primary" type="submit" {% if not academyUpgradeAvailable %}disabled{% endif %}>{{ LNG.feature_commander_build_academy|default('Build or upgrade the Command Center on this planet') }}</button>
-				{% if not infrastructureAvailable %}<span class="gameplay-muted">{{ LNG.feature_commander_infrastructure_missing|default('Government Center and Command Center are missing from the live building catalog.') }}</span>{% endif %}
+				<button class="gameplay-button gameplay-button--primary" type="submit" {% if not academyUpgradeAvailable %}disabled{% endif %}>{{ LNG.feature_commander_build_academy|default('Build or upgrade the Command Center facility on this planet') }}</button>
+				{% if not infrastructureAvailable %}<span class="gameplay-muted">{{ LNG.feature_commander_infrastructure_missing|default('The live building catalog is missing the Government Center, Command Center or Planetary Shipyard mapping.') }}</span>{% endif %}
 			</form>
 		</div>
 	</section>
@@ -116,7 +116,7 @@
 						<button class="gameplay-button" type="submit" {% if snapshot.refresh_available_at > 0 and snapshot.refresh_available_at > current_timestamp %}disabled{% endif %}>{{ LNG.feature_commander_refresh_candidates|default('Refresh candidates · 24-hour cooldown') }}</button>
 					</form>
 				{% else %}
-					<p class="gameplay-empty">{{ LNG.feature_commander_build_before_refresh|default('Build a Command Center using the game infrastructure integration before refreshing candidates.') }}</p>
+					<p class="gameplay-empty">{{ LNG.feature_commander_build_before_refresh|default('Build the Command Center facility on this page before refreshing candidates.') }}</p>
 				{% endif %}
 				{% if snapshot.candidates is not empty %}
 					<div class="gameplay-card-grid">
@@ -143,7 +143,7 @@
 						{% endfor %}
 					</div>
 				{% else %}
-					<p class="gameplay-empty">{{ LNG.feature_commander_no_candidates|default('No candidates available. Refresh when a Command Center exists.') }}</p>
+					<p class="gameplay-empty">{{ LNG.feature_commander_no_candidates|default('No candidates available. Build the Command Center facility on this page before refreshing.') }}</p>
 				{% endif %}
 			</div>
 		</section>
