@@ -49,7 +49,6 @@
   {# 第三方独有条目省略：策划无对应 #}
   {% if (not noobInterface or not tutorial or tutorial['id'] > 6) %}
     {{ nav.link(path('game_fleet_table_show'), 'send', LNG.lm_fleet|default('舰队'), currentPage == 'fleettable') }}
-    {{ nav.link(path('game_fleet_step1_show'), 'arrow-left-right', LNG.lm_fleet_dispatch|default('舰队调动'), currentPage starts with 'fleetstep') }}
   {% endif %}
   {% if isModuleAvailable(constant('MODULE_GALAXY')) and (not noobInterface or not tutorial or tutorial['id'] >= 7) %}
     {{ nav.link(path('game_galaxy_show'), 'galaxy', LNG.lm_galaxy|default('银河'), currentPage == 'galaxy') }}

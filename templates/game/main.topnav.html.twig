@@ -82,11 +82,6 @@
         {% if new_buddyrequests is defined and new_buddyrequests > 0 %}<span class="dot-badge">{{ new_buddyrequests }}</span>{% endif %}
       </a>
     {% endif %}
-    {% if isModuleAvailable(constant('MODULE_SHORTCUTS')) %}
-      <a class="icon-btn" href="{{ path('game_fleet_step1_show') }}" aria-label="{{ LNG.ui_nav_bookmarks|default('书签') }}" data-tip="{{ LNG.ui_nav_bookmarks|default('书签') }}">
-        {{ icon('bookmark') }}
-      </a>
-    {% endif %}
     <button class="avatar-btn account-chip" type="button" popovertarget="account-pop" aria-haspopup="menu" aria-label="{{ LNG.ui_user_menu }}" data-tip="{{ username }}">
       <span class="account-chip__name">{{ username }}</span>
       {% if avatar is defined and avatar %}
