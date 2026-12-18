@@ -564,10 +564,15 @@ class BuildingsController extends AbstractGameController
      * Energy change of building the next level of production building $Element ("consumes" when negative), formatted
      * for the template that fills bd_need_engine / bd_more_engine with the amount.
      *
-     * @return array{consumes: bool, amount: string}
+     * @return array{consumes: bool, amount: string}|null null when the building has no energy production formula
      */
-    private function energyChange(int $Element, int $levelToBuild, object $config): array
+    private function energyChange(int $Element, int $levelToBuild, object $config): ?array
     {
+        $energyFormula = $this->elements()->productionFormula($Element, RESOURCE_ENERGY);
+        if ($energyFormula === null) {
+            return null;
+        }
+
         /* Data for eval */
         $BuildEnergy        = $this->state->USER[$this->elements()->column(ENERGY_TECH)];
         $BuildLevelFactor   = 10;
@@ -575,10 +580,10 @@ class BuildingsController extends AbstractGameController
 
         // baseline = the level that will be reached once the queued entries are done
         $BuildLevel = $levelToBuild;
-        $Need       = FormulaEvaluator::evaluate($this->elements()->productionFormula($Element, RESOURCE_ENERGY), compact('BuildLevel', 'BuildLevelFactor', 'BuildEnergy', 'BuildTemp'));
+        $Need       = FormulaEvaluator::evaluate($energyFormula, compact('BuildLevel', 'BuildLevelFactor', 'BuildEnergy', 'BuildTemp'));
 
         $BuildLevel = $levelToBuild + 1;
-        $Prod       = FormulaEvaluator::evaluate($this->elements()->productionFormula($Element, RESOURCE_ENERGY), compact('BuildLevel', 'BuildLevelFactor', 'BuildEnergy', 'BuildTemp'));
+        $Prod       = FormulaEvaluator::evaluate($energyFormula, compact('BuildLevel', 'BuildLevelFactor', 'BuildEnergy', 'BuildTemp'));
 
         $requireEnergy  = $Prod - $Need;
         if (in_array($Element, [solar_plant, SHIP_SOLSAT], true)) {
