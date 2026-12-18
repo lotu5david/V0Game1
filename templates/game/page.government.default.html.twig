@@ -1,33 +1,42 @@
 {% extends layout_template %}
 {% import 'game/macros.buildcard.html.twig' as b %}
-{% block title %}Government{{ parent() }}{% endblock %}
+{% block title %}{{ LNG.feature_government_title|default('Government') }}{{ parent() }}{% endblock %}
 {% block pagehead %}{% endblock %}
 {% block content %}
   <div class="gameplay-page">
     <header class="gameplay-page__header">
       <div class="gameplay-page__heading">
-        <span class="gameplay-page__eyebrow">Empire policy</span>
-        <h1 class="gameplay-page__title">Government</h1>
-        <p class="gameplay-page__description">Select doctrines to shape your empire and unlock tier bonuses.</p>
+        <span class="gameplay-page__eyebrow">{{ LNG.feature_government_eyebrow|default('Empire policy') }}</span>
+        <h1 class="gameplay-page__title">{{ LNG.feature_government_title|default('Government') }}</h1>
+        <p class="gameplay-page__description">{{ LNG.feature_government_description|default('Select doctrines to shape your empire and unlock tier bonuses.') }}</p>
       </div>
-      <span class="gameplay-chip gameplay-chip--accent">{{ governmentSnapshot.active_doctrines|length }} active doctrines</span>
+      <span class="gameplay-chip gameplay-chip--accent">{{ governmentSnapshot.active_doctrines|length }} {{ LNG.feature_government_active_doctrines|default('active doctrines') }}</span>
     </header>
 
     {% for notice in governmentNotice %}
-      <div class="gameplay-panel" role="status"><div class="gameplay-panel__body">{{ notice }}</div></div>
+      {% set translatedNotice = notice|replace({
+        'Doctrine selected. This tier is now locked for 30 days.': LNG.feature_government_notice_selected|default('Doctrine selected. This tier is now locked for 30 days.'),
+        'That doctrine is already selected.': LNG.feature_government_notice_unchanged|default('That doctrine is already selected.'),
+        'The research requirements for this tier are not met.': LNG.feature_government_notice_locked|default('The research requirements for this tier are not met.'),
+        'This tier is still on its 30-day cooldown.': LNG.feature_government_notice_cooldown|default('This tier is still on its 30-day cooldown.'),
+        'That doctrine is not available for this tier.': LNG.feature_government_notice_invalid|default('That doctrine is not available for this tier.'),
+        'Government is not available for this player.': LNG.feature_government_notice_unavailable|default('Government is not available for this player.')
+      }) %}
+      <div class="gameplay-panel" role="status"><div class="gameplay-panel__body">{{ translatedNotice }}</div></div>
     {% endfor %}
 
     <div class="gameplay-grid">
       <section class="gameplay-panel" aria-labelledby="government-points-title">
         <header class="gameplay-panel__head">
-          <h2 class="gameplay-panel__title" id="government-points-title">Category points</h2>
-          <span class="gameplay-panel__meta">Milestones unlock additional effects</span>
+          <h2 class="gameplay-panel__title" id="government-points-title">{{ LNG.feature_government_category_points|default('Category points') }}</h2>
+          <span class="gameplay-panel__meta">{{ LNG.feature_government_milestone_hint|default('Milestones unlock additional effects') }}</span>
         </header>
         <div class="gameplay-panel__body">
           <div class="gameplay-stats">
             {% for category, points in governmentSnapshot.categories %}
               <div class="gameplay-stat">
-                <span class="gameplay-stat__label">{{ category|capitalize }}</span>
+                {% set categoryKey = 'feature_government_category_' ~ category %}
+                <span class="gameplay-stat__label">{{ attribute(LNG, categoryKey)|default(category|capitalize) }}</span>
                 <strong class="gameplay-stat__value">{{ points }} / 8</strong>
               </div>
             {% endfor %}
@@ -37,28 +46,33 @@
 
       <section class="gameplay-panel" aria-labelledby="government-bonuses-title">
         <header class="gameplay-panel__head">
-          <h2 class="gameplay-panel__title" id="government-bonuses-title">Current bonuses</h2>
-          <span class="gameplay-panel__meta">Active effects</span>
+          <h2 class="gameplay-panel__title" id="government-bonuses-title">{{ LNG.feature_government_current_bonuses|default('Current bonuses') }}</h2>
+          <span class="gameplay-panel__meta">{{ LNG.feature_government_active_effects|default('Active effects') }}</span>
         </header>
         <div class="gameplay-panel__body">
           {% if governmentSnapshot.active_doctrines is empty and governmentSnapshot.category_bonuses is empty %}
-            <p class="gameplay-empty">No doctrines selected.</p>
+            <p class="gameplay-empty">{{ LNG.feature_government_no_doctrines|default('No doctrines selected.') }}</p>
           {% else %}
             <ul class="gameplay-list">
               {% for tier, doctrine in governmentSnapshot.active_doctrines %}
+                {% set tierKey = 'feature_government_tier_' ~ tier %}
+                {% set doctrineNameKey = 'feature_government_doctrine_name_' ~ doctrine %}
+                {% set doctrineDescriptionKey = 'feature_government_doctrine_description_' ~ doctrine %}
                 <li class="gameplay-list__row">
                   <div class="gameplay-list__details">
-                    <strong>{{ governmentCatalog[tier].label }}</strong>
-                    <span class="gameplay-muted">{{ governmentCatalog[tier].doctrines[doctrine].description }}</span>
+                    <strong>{{ attribute(LNG, tierKey)|default(governmentCatalog[tier].label) }}</strong>
+                    <span class="gameplay-muted">{{ attribute(LNG, doctrineDescriptionKey)|default(governmentCatalog[tier].doctrines[doctrine].description) }}</span>
                   </div>
-                  <span class="gameplay-chip gameplay-chip--positive">{{ governmentCatalog[tier].doctrines[doctrine].label }}</span>
+                  <span class="gameplay-chip gameplay-chip--positive">{{ attribute(LNG, doctrineNameKey)|default(governmentCatalog[tier].doctrines[doctrine].label) }}</span>
                 </li>
               {% endfor %}
               {% for category, milestones in governmentSnapshot.category_bonuses %}
                 {% for threshold, effects in milestones %}
+                  {% set categoryKey = 'feature_government_category_' ~ category %}
+                  {% set bonusKey = 'feature_government_bonus_' ~ category ~ '_' ~ threshold %}
                   <li class="gameplay-list__row">
-                    <strong>{{ category|capitalize }} · {{ threshold }} point bonus</strong>
-                    <span class="gameplay-muted">{{ effects|json_encode }}</span>
+                    <strong>{{ attribute(LNG, categoryKey)|default(category|capitalize) }} · {{ threshold }} {{ LNG.feature_government_point_bonus|default('point bonus') }}</strong>
+                    <span class="gameplay-muted">{{ attribute(LNG, bonusKey)|default(effects|json_encode) }}</span>
                   </li>
                 {% endfor %}
               {% endfor %}
@@ -69,54 +83,60 @@
     </div>
 
     {% for tier, definition in governmentTiers %}
+      {% set tierKey = 'feature_government_tier_' ~ tier %}
       <section class="gameplay-panel" aria-labelledby="government-tier-{{ tier }}-title">
         <header class="gameplay-panel__head">
-          <h2 class="gameplay-panel__title" id="government-tier-{{ tier }}-title">Tier {{ tier }} · {{ definition.label }}</h2>
+          <h2 class="gameplay-panel__title" id="government-tier-{{ tier }}-title">{{ LNG.feature_government_tier_label|default('Tier') }} {{ tier }} · {{ attribute(LNG, tierKey)|default(definition.label) }}</h2>
           {% if definition.unlocked %}
-            <span class="gameplay-chip gameplay-chip--positive">Unlocked</span>
+            <span class="gameplay-chip gameplay-chip--positive">{{ LNG.feature_government_unlocked|default('Unlocked') }}</span>
           {% else %}
-            <span class="gameplay-chip gameplay-chip--warning">Locked</span>
+            <span class="gameplay-chip gameplay-chip--warning">{{ LNG.feature_government_locked|default('Locked') }}</span>
           {% endif %}
         </header>
         <div class="gameplay-panel__body">
-          <div class="gameplay-actions" aria-label="Research requirements">
+          <div class="gameplay-actions" aria-label="{{ LNG.feature_government_requirements|default('Research requirements') }}">
             {% for research, levels in definition.requirements_status %}
+              {% set researchKey = 'feature_research_' ~ research %}
               <span class="gameplay-chip{% if levels.current >= levels.required %} gameplay-chip--positive{% endif %}">
-                {{ research|replace({'_': ' '})|title }} {{ levels.current }} / {{ levels.required }}
+                {{ attribute(LNG, researchKey)|default(research|replace({'_': ' '})|title) }} {{ levels.current }} / {{ levels.required }}
               </span>
             {% endfor %}
           </div>
           {% if definition.choice %}
+            {% set selectedDoctrineKey = 'feature_government_doctrine_name_' ~ definition.choice.doctrine %}
             <p class="gameplay-muted">
-              Selected: {{ governmentCatalog[tier].doctrines[definition.choice.doctrine].label }} ·
-              Last changed {{ definition.choice.changed_at|date('Y-m-d H:i:s', 'UTC') }} UTC ·
-              {% if definition.cooldown_remaining > 0 %}Cooldown: {{ (definition.cooldown_remaining / 86400)|round(0, 'ceil') }} day(s) remaining.{% else %}Ready to change.{% endif %}
+              {{ LNG.feature_government_selected|default('Selected') }}: {{ attribute(LNG, selectedDoctrineKey)|default(governmentCatalog[tier].doctrines[definition.choice.doctrine].label) }} ·
+              {{ LNG.feature_government_last_changed|default('Last changed') }} {{ definition.choice.changed_at|date('Y-m-d H:i:s', 'UTC') }} UTC ·
+              {% if definition.cooldown_remaining > 0 %}{{ LNG.feature_government_cooldown|default('Cooldown') }}: {{ (definition.cooldown_remaining / 86400)|round(0, 'ceil') }} {{ LNG.feature_government_days_remaining|default('day(s) remaining') }}.{% else %}{{ LNG.feature_government_ready_to_change|default('Ready to change.') }}{% endif %}
             </p>
           {% endif %}
           {% if definition.unlocked %}
             <div class="gameplay-card-grid">
               {% for code, doctrine in governmentCatalog[tier].doctrines %}
+                {% set doctrineNameKey = 'feature_government_doctrine_name_' ~ code %}
+                {% set doctrineDescriptionKey = 'feature_government_doctrine_description_' ~ code %}
+                {% set doctrineCategoryKey = 'feature_government_category_' ~ doctrine.category %}
                 <article class="gameplay-card">
                   <div class="gameplay-card__head">
-                    <h3 class="gameplay-card__title">{{ doctrine.label }}</h3>
-                    <span class="gameplay-chip">{{ doctrine.category|capitalize }}</span>
+                    <h3 class="gameplay-card__title">{{ attribute(LNG, doctrineNameKey)|default(doctrine.label) }}</h3>
+                    <span class="gameplay-chip">{{ attribute(LNG, doctrineCategoryKey)|default(doctrine.category|capitalize) }}</span>
                   </div>
-                  <p class="gameplay-card__description">{{ doctrine.description }}</p>
+                  <p class="gameplay-card__description">{{ attribute(LNG, doctrineDescriptionKey)|default(doctrine.description) }}</p>
                   {% if not definition.choice or definition.choice.doctrine != code %}
                     <form action="{{ path('game_government_choose') }}" method="post">
                       {{ csrf_field() }}
                       <input type="hidden" name="tier" value="{{ tier }}">
                       <input type="hidden" name="doctrine" value="{{ code }}">
-                      <button class="gameplay-button gameplay-button--primary" type="submit" {% if definition.cooldown_remaining > 0 %}disabled{% endif %}>{{ definition.choice ? 'Replace doctrine' : 'Choose doctrine' }}</button>
+                      <button class="gameplay-button gameplay-button--primary" type="submit" {% if definition.cooldown_remaining > 0 %}disabled{% endif %}>{% if definition.choice %}{{ LNG.feature_government_replace|default('Replace doctrine') }}{% else %}{{ LNG.feature_government_choose|default('Choose doctrine') }}{% endif %}</button>
                     </form>
                   {% else %}
-                    <span class="gameplay-chip gameplay-chip--positive">Selected</span>
+                    <span class="gameplay-chip gameplay-chip--positive">{{ LNG.feature_government_selected|default('Selected') }}</span>
                   {% endif %}
                 </article>
               {% endfor %}
             </div>
           {% else %}
-            <p class="gameplay-empty">Tier locked · meet every listed research requirement.</p>
+            <p class="gameplay-empty">{{ LNG.feature_government_tier_locked_hint|default('Tier locked · meet every listed research requirement.') }}</p>
           {% endif %}
         </div>
       </section>

@@ -1,83 +1,68 @@
 {% extends 'game/layout.full.html.twig' %}
 
-{% block title %}Commander Academy{{ parent() }}{% endblock %}
+{% block title %}{{ LNG.feature_commander_title|default('Commander Academy') }}{{ parent() }}{% endblock %}
 {% block pagehead %}{% endblock %}
 
 {% block content %}
 <div class="gameplay-page commander-page">
 	<header class="gameplay-page__header">
 		<div class="gameplay-page__heading">
-			<span class="gameplay-page__eyebrow">Fleet command</span>
-			<h1 class="gameplay-page__title">Commander Academy</h1>
-			<p class="gameplay-page__description">Train, recruit and manage the commanders leading your fleets.</p>
+			<span class="gameplay-page__eyebrow">{{ LNG.feature_commander_eyebrow|default('Fleet command') }}</span>
+			<h1 class="gameplay-page__title">{{ LNG.feature_commander_title|default('Commander Academy') }}</h1>
+			<p class="gameplay-page__description">{{ LNG.feature_commander_description|default('Train, recruit and manage the commanders leading your fleets.') }}</p>
 		</div>
-		<span class="gameplay-chip gameplay-chip--accent">Roster {{ snapshot.roster_count }} / {{ snapshot.roster_limit }}</span>
+		<span class="gameplay-chip gameplay-chip--accent">{{ LNG.feature_commander_roster|default('Roster') }} {{ snapshot.roster_count }} / {{ snapshot.roster_limit }}</span>
 	</header>
 
-	<section class="gameplay-stats" aria-label="Academy status">
-		<div class="gameplay-stat"><span class="gameplay-stat__label">Academy rating</span><strong class="gameplay-stat__value">{{ snapshot.academy_rating|number_format(2) }}</strong></div>
-		<div class="gameplay-stat"><span class="gameplay-stat__label">Candidate pool</span><strong class="gameplay-stat__value">{{ snapshot.recruit_pool|number_format(2) }}%</strong></div>
-		<div class="gameplay-stat"><span class="gameplay-stat__label">Commanders</span><strong class="gameplay-stat__value">{{ snapshot.roster_count }} / {{ snapshot.roster_limit }}</strong></div>
+	<section class="gameplay-stats" aria-label="{{ LNG.feature_commander_status|default('Academy status') }}">
+		<div class="gameplay-stat"><span class="gameplay-stat__label">{{ LNG.feature_commander_rating|default('Academy rating') }}</span><strong class="gameplay-stat__value">{{ snapshot.academy_rating|number_format(2) }}</strong></div>
+		<div class="gameplay-stat"><span class="gameplay-stat__label">{{ LNG.feature_commander_candidate_pool|default('Candidate pool') }}</span><strong class="gameplay-stat__value">{{ snapshot.recruit_pool|number_format(2) }}%</strong></div>
+		<div class="gameplay-stat"><span class="gameplay-stat__label">{{ LNG.feature_commander_commanders|default('Commanders') }}</span><strong class="gameplay-stat__value">{{ snapshot.roster_count }} / {{ snapshot.roster_limit }}</strong></div>
 	</section>
 
 	<section class="gameplay-panel" aria-labelledby="commander-academies-title">
 		<header class="gameplay-panel__head">
-			<h2 class="gameplay-panel__title" id="commander-academies-title">Academy infrastructure</h2>
-			<span class="gameplay-panel__meta">Current planet</span>
+			<h2 class="gameplay-panel__title" id="commander-academies-title">{{ LNG.feature_commander_infrastructure|default('Academy infrastructure') }}</h2>
+			<span class="gameplay-panel__meta">{{ LNG.feature_commander_current_planet|default('Current planet') }}</span>
 		</header>
 		<div class="gameplay-panel__body">
-			<p class="gameplay-page__description">Upgrades require Government Center 3, Command Center 3 and Planetary Shipyard 4. Level 1 costs 2,500 Aslit, 15,000 Crlit and 2,000 SEM, taking 3 hours; each following level doubles cost and takes 1.92× longer.</p>
+			<p class="gameplay-page__description">{{ LNG.feature_commander_upgrade_rules|default('Upgrades require Government Center 3, Command Center 3 and Planetary Shipyard 4. Level 1 costs 2,500 Aslit, 15,000 Crlit and 2,000 SEM, taking 3 hours; each following level doubles cost and takes 1.92× longer.') }}</p>
 			{% if snapshot.academies is not empty %}
 				<div class="gameplay-card-grid">
 					{% for academy in snapshot.academies %}
 						<article class="gameplay-card">
 							<div class="gameplay-card__head">
-								<h3 class="gameplay-card__title">Planet {{ academy.planet_id }}</h3>
+								<h3 class="gameplay-card__title">{{ LNG.feature_commander_planet|default('Planet') }} {{ academy.planet_id }}</h3>
 								<span class="gameplay-chip{% if academy.pending_level > 0 %} gameplay-chip--warning{% else %} gameplay-chip--positive{% endif %}">
-									{% if academy.pending_level > 0 %}Upgrade in progress{% else %}Level {{ academy.level }}{% endif %}
+									{% if academy.pending_level > 0 %}{{ LNG.feature_commander_upgrade_in_progress|default('Upgrade in progress') }}{% else %}{{ LNG.feature_commander_level|default('Level') }} {{ academy.level }}{% endif %}
 								</span>
 							</div>
-							{% if academy.pending_level > 0 %}<p class="gameplay-muted">Upgrading to level {{ academy.pending_level }} · finishes {{ academy.finishes_at|date('Y-m-d H:i:s') }}</p>{% endif %}
+							{% if academy.pending_level > 0 %}<p class="gameplay-muted">{{ LNG.feature_commander_upgrading_to|default('Upgrading to level') }} {{ academy.pending_level }} · {{ LNG.feature_commander_finishes|default('finishes') }} {{ academy.finishes_at|date('Y-m-d H:i:s') }}</p>{% endif %}
 						</article>
 					{% endfor %}
 				</div>
 			{% else %}
-				<p class="gameplay-empty">No Commander Academy on this planet yet.</p>
+				<p class="gameplay-empty">{{ LNG.feature_commander_no_academy|default('No Commander Academy on this planet yet.') }}</p>
 			{% endif %}
 			<form action="{{ path('game_commanders_upgrade_academy') }}" method="post">
 				{{ csrf_field() }}
-				<button class="gameplay-button gameplay-button--primary" type="submit" {% if not academyUpgradeAvailable %}disabled{% endif %}>Build or upgrade academy on this planet</button>
-				{% if not infrastructureAvailable %}<span class="gameplay-muted">Government Center and Command Center are missing from the live building catalog.</span>{% endif %}
+				<button class="gameplay-button gameplay-button--primary" type="submit" {% if not academyUpgradeAvailable %}disabled{% endif %}>{{ LNG.feature_commander_build_academy|default('Build or upgrade academy on this planet') }}</button>
+				{% if not infrastructureAvailable %}<span class="gameplay-muted">{{ LNG.feature_commander_infrastructure_missing|default('Government Center and Command Center are missing from the live building catalog.') }}</span>{% endif %}
 			</form>
 		</div>
 	</section>
 
 	{% if flash %}
 		<div class="gameplay-panel" role="status">
-			<div class="gameplay-panel__body">{{ flash|replace({
-				'academy_required': 'Build a Commander Academy before refreshing candidates.',
-				'refresh_cooldown': 'Candidates can only be refreshed once every 24 hours.',
-				'geld_integration_required': 'Recruitment requires the G.E.L.D. account currency integration.',
-				'insufficient_geld': 'Not enough G.E.L.D.',
-				'new_economy_required': 'Commanders require a new-economy universe.',
-				'soft_currency_migration_required': 'Apply the required users.soft_currency migration before recruiting.',
-				'infrastructure_integration_required': 'Academy construction needs Government Center and Command Center catalog mappings.',
-				'insufficient_resources': 'Not enough academy upgrade resources.',
-				'prerequisites': 'Government Center 3, Command Center 3 and Planetary Shipyard 4 are required.',
-				'build_in_progress': 'An academy upgrade is already in progress.',
-				'roster_full': 'You already command three commanders.',
-				'candidate_missing': 'That candidate is no longer available.',
-				'commander_on_mission': 'A commander on a mission cannot be dismissed.',
-				'commander_missing': 'Commander not found.',
-				'ok': 'Done.'
-			}) }}</div>
+			{% set flashKey = 'feature_commander_msg_' ~ flash %}
+			<div class="gameplay-panel__body">{{ attribute(LNG, flashKey)|default(flash) }}</div>
 		</div>
 	{% endif %}
 
 	<div class="gameplay-grid">
 		<section class="gameplay-panel" aria-labelledby="commander-roster-title">
 			<header class="gameplay-panel__head">
-				<h2 class="gameplay-panel__title" id="commander-roster-title">Roster</h2>
+				<h2 class="gameplay-panel__title" id="commander-roster-title">{{ LNG.feature_commander_roster|default('Roster') }}</h2>
 				<span class="gameplay-panel__meta">{{ snapshot.roster_count }} / {{ snapshot.roster_limit }}</span>
 			</header>
 			<div class="gameplay-panel__body">
@@ -87,51 +72,51 @@
 						{% for commander in activeCommanders %}
 							<article class="gameplay-card">
 								<div class="gameplay-card__head">
-									<h3 class="gameplay-card__title">{{ commander.name }} · Level {{ commander.level }}</h3>
+								<h3 class="gameplay-card__title">{{ commander.name }} · {{ LNG.feature_commander_level|default('Level') }} {{ commander.level }}</h3>
 									<span class="gameplay-chip{% if commander.available %} gameplay-chip--positive{% else %} gameplay-chip--warning{% endif %}">
-										{% if commander.available %}Available{% elseif commander.status == 'mission' %}On mission{% elseif commander.fallen_until > snapshot_now %}Fallen{% else %}Resting{% endif %}
+									{% if commander.available %}{{ LNG.feature_commander_available|default('Available') }}{% elseif commander.status == 'mission' %}{{ LNG.feature_commander_on_mission|default('On mission') }}{% elseif commander.fallen_until > snapshot_now %}{{ LNG.feature_commander_fallen|default('Fallen') }}{% else %}{{ LNG.feature_commander_resting|default('Resting') }}{% endif %}
 									</span>
 								</div>
 								<div class="gameplay-kv">
-									<div class="gameplay-kv__row"><span>P-DMG</span><strong>{{ commander.effective_stats.p_dmg|number_format(2) }}%</strong></div>
-									<div class="gameplay-kv__row"><span>E-DMG</span><strong>{{ commander.effective_stats.e_dmg|number_format(2) }}%</strong></div>
-									<div class="gameplay-kv__row"><span>Hull</span><strong>{{ commander.effective_stats.hull|number_format(2) }}%</strong></div>
-									<div class="gameplay-kv__row"><span>Shield</span><strong>{{ commander.effective_stats.shield|number_format(2) }}%</strong></div>
-									<div class="gameplay-kv__row"><span>Skeleton</span><strong>T{{ commander.skeleton_tier }} · {{ commander.effective_skeleton_bonus|number_format(2) }}%</strong></div>
-									<div class="gameplay-kv__row"><span>XP</span><strong>{{ commander.xp }} / {{ commander.xp_for_next_level }}</strong></div>
+								<div class="gameplay-kv__row"><span>{{ LNG.feature_commander_pdmg|default('P-DMG') }}</span><strong>{{ commander.effective_stats.p_dmg|number_format(2) }}%</strong></div>
+								<div class="gameplay-kv__row"><span>{{ LNG.feature_commander_edmg|default('E-DMG') }}</span><strong>{{ commander.effective_stats.e_dmg|number_format(2) }}%</strong></div>
+								<div class="gameplay-kv__row"><span>{{ LNG.feature_commander_hull|default('Hull') }}</span><strong>{{ commander.effective_stats.hull|number_format(2) }}%</strong></div>
+								<div class="gameplay-kv__row"><span>{{ LNG.feature_commander_shield|default('Shield') }}</span><strong>{{ commander.effective_stats.shield|number_format(2) }}%</strong></div>
+								<div class="gameplay-kv__row"><span>{{ LNG.feature_commander_skeleton|default('Skeleton') }}</span><strong>T{{ commander.skeleton_tier }} · {{ commander.effective_skeleton_bonus|number_format(2) }}%</strong></div>
+								<div class="gameplay-kv__row"><span>XP</span><strong>{{ commander.xp }} / {{ commander.xp_for_next_level }}</strong></div>
 								</div>
 								{% if commander.status != 'mission' %}
 									<form action="{{ path('game_commanders_dismiss') }}" method="post">
 										{{ csrf_field() }}
 										<input type="hidden" name="commander_id" value="{{ commander.id }}">
-										<button class="gameplay-button" type="submit" data-confirm-danger>Dismiss</button>
+										<button class="gameplay-button" type="submit" data-confirm-danger>{{ LNG.feature_commander_dismiss|default('Dismiss') }}</button>
 									</form>
 								{% endif %}
 							</article>
 						{% endfor %}
 					</div>
 				{% else %}
-					<p class="gameplay-empty">No commanders recruited.</p>
+					<p class="gameplay-empty">{{ LNG.feature_commander_no_commanders|default('No commanders recruited.') }}</p>
 				{% endif %}
 			</div>
 		</section>
 
 		<section class="gameplay-panel" aria-labelledby="commander-candidates-title">
 			<header class="gameplay-panel__head">
-				<h2 class="gameplay-panel__title" id="commander-candidates-title">Candidates</h2>
-				<span class="gameplay-panel__meta">{{ snapshot.candidates|length }} available</span>
+				<h2 class="gameplay-panel__title" id="commander-candidates-title">{{ LNG.feature_commander_candidates|default('Candidates') }}</h2>
+				<span class="gameplay-panel__meta">{{ snapshot.candidates|length }} {{ LNG.feature_commander_available|default('available') }}</span>
 			</header>
 			<div class="gameplay-panel__body">
 				{% if not economyAvailable %}
-					<p class="gameplay-empty">Recruitment requires a new-economy universe and the users.soft_currency column.</p>
+					<p class="gameplay-empty">{{ LNG.feature_commander_economy_required|default('Recruitment requires a new-economy universe and the users.soft_currency column.') }}</p>
 				{% endif %}
 				{% if snapshot.academies is not empty %}
 					<form action="{{ path('game_commanders_refresh') }}" method="post">
 						{{ csrf_field() }}
-						<button class="gameplay-button" type="submit" {% if snapshot.refresh_available_at > 0 and snapshot.refresh_available_at > current_timestamp %}disabled{% endif %}>Refresh candidates · 24-hour cooldown</button>
+						<button class="gameplay-button" type="submit" {% if snapshot.refresh_available_at > 0 and snapshot.refresh_available_at > current_timestamp %}disabled{% endif %}>{{ LNG.feature_commander_refresh_candidates|default('Refresh candidates · 24-hour cooldown') }}</button>
 					</form>
 				{% else %}
-					<p class="gameplay-empty">Build an academy using the game infrastructure integration before refreshing candidates.</p>
+					<p class="gameplay-empty">{{ LNG.feature_commander_build_before_refresh|default('Build an academy using the game infrastructure integration before refreshing candidates.') }}</p>
 				{% endif %}
 				{% if snapshot.candidates is not empty %}
 					<div class="gameplay-card-grid">
@@ -139,26 +124,26 @@
 							<article class="gameplay-card">
 								<div class="gameplay-card__head">
 									<h3 class="gameplay-card__title">{{ candidate.name }}</h3>
-									{% if candidate.returning_commander_id %}<span class="gameplay-chip">Returning</span>{% endif %}
+									{% if candidate.returning_commander_id %}<span class="gameplay-chip">{{ LNG.feature_commander_returning|default('Returning') }}</span>{% endif %}
 								</div>
 								<div class="gameplay-kv">
-									<div class="gameplay-kv__row"><span>Level</span><strong>{{ candidate.level }}</strong></div>
-									<div class="gameplay-kv__row"><span>P-DMG</span><strong>{{ candidate.stats.p_dmg|number_format(2) }}%</strong></div>
-									<div class="gameplay-kv__row"><span>E-DMG</span><strong>{{ candidate.stats.e_dmg|number_format(2) }}%</strong></div>
-									<div class="gameplay-kv__row"><span>Hull / shield</span><strong>{{ candidate.stats.hull|number_format(2) }}% / {{ candidate.stats.shield|number_format(2) }}%</strong></div>
-									<div class="gameplay-kv__row"><span>Skeleton</span><strong>T{{ candidate.skeleton_tier }} · {{ candidate.skeleton_bonus|number_format(2) }}%</strong></div>
-									<div class="gameplay-kv__row"><span>Cost</span><strong>{{ candidate.recruit_cost }} G.E.L.D.</strong></div>
+									<div class="gameplay-kv__row"><span>{{ LNG.feature_commander_level|default('Level') }}</span><strong>{{ candidate.level }}</strong></div>
+									<div class="gameplay-kv__row"><span>{{ LNG.feature_commander_pdmg|default('P-DMG') }}</span><strong>{{ candidate.stats.p_dmg|number_format(2) }}%</strong></div>
+									<div class="gameplay-kv__row"><span>{{ LNG.feature_commander_edmg|default('E-DMG') }}</span><strong>{{ candidate.stats.e_dmg|number_format(2) }}%</strong></div>
+									<div class="gameplay-kv__row"><span>{{ LNG.feature_commander_hull_shield|default('Hull / shield') }}</span><strong>{{ candidate.stats.hull|number_format(2) }}% / {{ candidate.stats.shield|number_format(2) }}%</strong></div>
+									<div class="gameplay-kv__row"><span>{{ LNG.feature_commander_skeleton|default('Skeleton') }}</span><strong>T{{ candidate.skeleton_tier }} · {{ candidate.skeleton_bonus|number_format(2) }}%</strong></div>
+									<div class="gameplay-kv__row"><span>{{ LNG.feature_commander_cost|default('Cost') }}</span><strong>{{ candidate.recruit_cost }} G.E.L.D.</strong></div>
 								</div>
 								<form action="{{ path('game_commanders_recruit') }}" method="post">
 									{{ csrf_field() }}
 									<input type="hidden" name="candidate_id" value="{{ candidate.id }}">
-									<button class="gameplay-button gameplay-button--primary" type="submit" {% if not economyAvailable %}disabled{% endif %}>Recruit for {{ candidate.recruit_cost }} G.E.L.D.</button>
+									<button class="gameplay-button gameplay-button--primary" type="submit" {% if not economyAvailable %}disabled{% endif %}>{{ LNG.feature_commander_recruit_for|default('Recruit for') }} {{ candidate.recruit_cost }} G.E.L.D.</button>
 								</form>
 							</article>
 						{% endfor %}
 					</div>
 				{% else %}
-					<p class="gameplay-empty">No candidates available. Refresh when an academy exists.</p>
+					<p class="gameplay-empty">{{ LNG.feature_commander_no_candidates|default('No candidates available. Refresh when an academy exists.') }}</p>
 				{% endif %}
 			</div>
 		</section>

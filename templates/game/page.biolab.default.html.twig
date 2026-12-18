@@ -1,26 +1,26 @@
 {% extends layout_template %}
-{% block title %}Biolab{{ parent() }}{% endblock %}
+{% block title %}{{ LNG.feature_biolab_title|default('Biolab') }}{{ parent() }}{% endblock %}
 {% block pagehead %}{% endblock %}
 {% block content %}
   <div class="gameplay-page">
     <header class="gameplay-page__header">
       <div class="gameplay-page__heading">
-        <span class="gameplay-page__eyebrow">Research network</span>
-        <h1 class="gameplay-page__title">Biolab</h1>
-        <p class="gameplay-page__description">VoidVerse account research</p>
+        <span class="gameplay-page__eyebrow">{{ LNG.feature_biolab_eyebrow|default('Research network') }}</span>
+        <h1 class="gameplay-page__title">{{ LNG.feature_biolab_title|default('Biolab') }}</h1>
+        <p class="gameplay-page__description">{{ LNG.feature_biolab_subtitle|default('VoidVerse account research') }}</p>
       </div>
-      <span class="gameplay-chip gameplay-chip--accent">Queue {{ queue|length }} / {{ queueLimit }}</span>
+      <span class="gameplay-chip gameplay-chip--accent">{{ LNG.feature_biolab_queue|default('Queue') }} {{ queue|length }} / {{ queueLimit }}</span>
     </header>
 
     {% if notice %}
       <div class="gameplay-panel" role="status">
         <div class="gameplay-panel__body">
           {% if notice == 'cost_unknown' %}
-            Research pricing is not configured.
+            {{ LNG.feature_biolab_notice_cost_unknown|default('Research pricing is not configured.') }}
           {% elseif notice == 'ok' %}
-            Research queue updated.
+            {{ LNG.feature_biolab_notice_ok|default('Research queue updated.') }}
           {% else %}
-            Biolab action: {{ notice|e }}.
+            {{ LNG.feature_biolab_notice_other|default('Biolab action') }}: {{ notice|e }}.
           {% endif %}
         </div>
       </div>
@@ -28,16 +28,16 @@
 
     <section class="gameplay-stats" aria-label="Biolab currencies and progress">
       <div class="gameplay-stat"><span class="gameplay-stat__label">VXP</span><strong class="gameplay-stat__value">{{ wallet.vxp|number_format }}</strong></div>
-      <div class="gameplay-stat"><span class="gameplay-stat__label">Xenogen</span><strong class="gameplay-stat__value">{{ wallet.xenogen|number_format }}</strong></div>
-      <div class="gameplay-stat"><span class="gameplay-stat__label">Artifacts</span><strong class="gameplay-stat__value">{{ wallet.artifacts|number_format }}</strong></div>
-      <div class="gameplay-stat"><span class="gameplay-stat__label">Completed levels</span><strong class="gameplay-stat__value">{{ completedPoints }}</strong></div>
-      <div class="gameplay-stat"><span class="gameplay-stat__label">Science Network</span><strong class="gameplay-stat__value">{{ scienceNetworkLevels }}</strong></div>
+      <div class="gameplay-stat"><span class="gameplay-stat__label">{{ LNG.feature_biolab_xenogen|default('Xenogen') }}</span><strong class="gameplay-stat__value">{{ wallet.xenogen|number_format }}</strong></div>
+      <div class="gameplay-stat"><span class="gameplay-stat__label">{{ LNG.feature_biolab_artifacts|default('Artifacts') }}</span><strong class="gameplay-stat__value">{{ wallet.artifacts|number_format }}</strong></div>
+      <div class="gameplay-stat"><span class="gameplay-stat__label">{{ LNG.feature_biolab_completed|default('Completed levels') }}</span><strong class="gameplay-stat__value">{{ completedPoints }}</strong></div>
+      <div class="gameplay-stat"><span class="gameplay-stat__label">{{ LNG.feature_biolab_science_network|default('Science Network') }}</span><strong class="gameplay-stat__value">{{ scienceNetworkLevels }}</strong></div>
     </section>
 
     <section class="gameplay-panel" aria-labelledby="biolab-queue-title">
       <header class="gameplay-panel__head">
-        <h2 class="gameplay-panel__title" id="biolab-queue-title">Research queue</h2>
-        <span class="gameplay-panel__meta">{{ queue|length }} / {{ queueLimit }} orders</span>
+        <h2 class="gameplay-panel__title" id="biolab-queue-title">{{ LNG.feature_biolab_queue|default('Research queue') }}</h2>
+        <span class="gameplay-panel__meta">{{ queue|length }} / {{ queueLimit }} {{ LNG.feature_biolab_orders|default('orders') }}</span>
       </header>
       <div class="gameplay-panel__body">
         {% if queue %}
@@ -45,16 +45,17 @@
             {% for order in queue %}
               <li class="gameplay-list__row">
                 <div class="gameplay-list__details">
-                  <strong>{{ order.research_code|replace({'_': ' '})|title }}</strong>
-                  <span class="gameplay-muted">Level {{ order.target_level }}</span>
+                  {% set queueNameKey = 'feature_biolab_name_' ~ order.research_code %}
+                  <strong>{{ attribute(LNG, queueNameKey)|default(order.research_code|replace({'_': ' '})|title) }}</strong>
+                  <span class="gameplay-muted">{{ LNG.feature_biolab_level|default('Level') }} {{ order.target_level }}</span>
                 </div>
                 {% if loop.first %}
-                  <span class="gameplay-chip gameplay-chip--positive">Running</span>
+                  <span class="gameplay-chip gameplay-chip--positive">{{ LNG.feature_biolab_running|default('Running') }}</span>
                 {% else %}
                   <form action="{{ path('game_biolab_remove') }}" method="post" class="gameplay-actions">
                     {{ csrf_field() }}
                     <input type="hidden" name="id" value="{{ order.id }}">
-                    <button class="gameplay-button" type="submit">Remove · full refund</button>
+                    <button class="gameplay-button" type="submit">{{ LNG.feature_biolab_remove|default('Remove · full refund') }}</button>
                   </form>
                 {% endif %}
               </li>
@@ -62,49 +63,62 @@
           </ol>
           <form action="{{ path('game_biolab_cancel') }}" method="post" class="gameplay-actions">
             {{ csrf_field() }}
-            <button class="gameplay-button" type="submit">Cancel running · 75% refund</button>
+            <button class="gameplay-button" type="submit">{{ LNG.feature_biolab_cancel|default('Cancel running · 75% refund') }}</button>
           </form>
         {% else %}
-          <p class="gameplay-empty">No research orders.</p>
+          <p class="gameplay-empty">{{ LNG.feature_biolab_queue_empty|default('No research orders.') }}</p>
         {% endif %}
       </div>
     </section>
 
-    {% for category, label in {'science': 'Higher science', 'void': 'Void advancement'} %}
+    {% for category, label in {
+      'science': LNG.feature_biolab_science|default('Higher science'),
+      'void': LNG.feature_biolab_void|default('Void advancement')
+    } %}
       <section class="gameplay-panel" aria-labelledby="biolab-{{ category }}-title">
         <header class="gameplay-panel__head">
           <h2 class="gameplay-panel__title" id="biolab-{{ category }}-title">{{ label }}</h2>
-          <span class="gameplay-panel__meta">Research catalog</span>
+          <span class="gameplay-panel__meta">{{ LNG.feature_biolab_catalog|default('Research catalog') }}</span>
         </header>
         <div class="gameplay-panel__body">
-          <div class="gameplay-card-grid">
+          <div class="biolab-card-grid">
             {% for research in researches|filter(item => item.category == category) %}
-              <article class="gameplay-card">
-                <div class="gameplay-card__head">
-                  <h3 class="gameplay-card__title">{{ research.name }}</h3>
-                  <span class="gameplay-chip">Level {{ research.level }}</span>
-                </div>
-                <p class="gameplay-card__description">{{ research.effect }}</p>
-                {% if research.bonus is not null %}
-                  <p>Current bonus: <strong>{{ research.bonus }}{% if research.cap_unit == 'percentage_points' %} percentage points{% elseif research.cap_unit == 'roll_points' %} roll points{% else %}%{% endif %}</strong></p>
-                {% endif %}
-                <div class="gameplay-kv">
-                  <div class="gameplay-kv__row"><span>Next level</span><strong>{{ research.next_level }}</strong></div>
-                  <div class="gameplay-kv__row"><span>Time</span><strong>{{ (research.next_duration // 3600)|number_format }}h {{ ((research.next_duration % 3600) // 60)|number_format }}m</strong></div>
-                  <div class="gameplay-kv__row"><span>VXP</span><strong>{{ research.next_cost.vxp|number_format }}</strong></div>
-                  <div class="gameplay-kv__row"><span>Xenogen</span><strong>{{ research.next_cost.xenogen|number_format }}</strong></div>
-                  <div class="gameplay-kv__row"><span>Artifacts</span><strong>{{ research.next_cost.artifacts|number_format }}</strong></div>
-                  <div class="gameplay-kv__row"><span>Cost growth</span><strong>×{{ research.cost_growth }}</strong></div>
-                </div>
-                {% if research.prerequisite %}<p class="gameplay-muted">Requires {{ research.prerequisite }}.</p>{% endif %}
-                {% if research.cap is not null %}<p class="gameplay-muted">Cap: {{ research.cap }}{{ research.cap_unit == 'percentage_points' ? ' percentage points' : '%' }}.</p>{% endif %}
-                <div class="gameplay-actions">
-                  <form action="{{ path('game_biolab_enqueue') }}" method="post">
-                    {{ csrf_field() }}
-                    <input type="hidden" name="research" value="{{ research.code }}">
-                    <button class="gameplay-button gameplay-button--primary" type="submit" {% if research.capped %}disabled title="Research is at its documented cap"{% endif %}>Research +1</button>
-                    <button class="gameplay-button" type="submit" name="fill" value="1" {% if research.capped %}disabled title="Research is at its documented cap"{% endif %}>Fill queue</button>
-                  </form>
+              {% set researchNameKey = 'feature_biolab_name_' ~ research.code %}
+              {% set researchEffectKey = 'feature_biolab_effect_' ~ research.code %}
+              {% set researchPrerequisiteKey = 'feature_biolab_prerequisite_' ~ research.code %}
+              <article class="gameplay-card gameplay-card--illustrated">
+                <img class="gameplay-card__art" src="./styles/resource/images/biolab/{{ research.code }}.webp" alt="" loading="lazy" decoding="async">
+                <div class="gameplay-card__content">
+                  <div class="gameplay-card__head">
+                    <h3 class="gameplay-card__title">{{ attribute(LNG, researchNameKey)|default(research.name) }}</h3>
+                    <span class="gameplay-chip">{{ LNG.feature_biolab_level|default('Level') }} {{ research.level }}</span>
+                  </div>
+                  <p class="gameplay-card__description">{{ attribute(LNG, researchEffectKey)|default(research.effect) }}</p>
+                  {% if research.bonus is not null %}
+                    <p>{{ LNG.feature_biolab_current_bonus|default('Current bonus') }}: <strong>{{ research.bonus }}{% if research.cap_unit == 'percentage_points' %} {{ LNG.feature_biolab_percentage_points|default('percentage points') }}{% elseif research.cap_unit == 'roll_points' %} {{ LNG.feature_biolab_roll_points|default('roll points') }}{% else %}%{% endif %}</strong></p>
+                  {% endif %}
+                  <div class="gameplay-kv">
+                    <div class="gameplay-kv__row"><span>{{ LNG.feature_biolab_next_level|default('Next level') }}</span><strong>{{ research.next_level }}</strong></div>
+                    <div class="gameplay-kv__row"><span>{{ LNG.feature_biolab_time|default('Time') }}</span><strong>{{ (research.next_duration // 3600)|number_format }}{{ LNG.feature_biolab_hours|default('h') }} {{ ((research.next_duration % 3600) // 60)|number_format }}{{ LNG.feature_biolab_minutes|default('m') }}</strong></div>
+                    <div class="gameplay-kv__row"><span>VXP</span><strong>{{ research.next_cost.vxp|number_format }}</strong></div>
+                    <div class="gameplay-kv__row"><span>{{ LNG.feature_biolab_xenogen|default('Xenogen') }}</span><strong>{{ research.next_cost.xenogen|number_format }}</strong></div>
+                    <div class="gameplay-kv__row"><span>{{ LNG.feature_biolab_artifacts|default('Artifacts') }}</span><strong>{{ research.next_cost.artifacts|number_format }}</strong></div>
+                    <div class="gameplay-kv__row"><span>{{ LNG.feature_biolab_cost_growth|default('Cost growth') }}</span><strong>×{{ research.cost_growth }}</strong></div>
+                  </div>
+                  {% if research.prerequisite %}
+                    <p class="gameplay-muted">{{ LNG.feature_biolab_requires|default('Requires') }} {{ attribute(LNG, researchPrerequisiteKey)|default(research.prerequisite) }}.</p>
+                  {% endif %}
+                  {% if research.cap is not null %}
+                    <p class="gameplay-muted">{{ LNG.feature_biolab_cap|default('Cap') }}: {{ research.cap }}{{ research.cap_unit == 'percentage_points' ? ' ' ~ (LNG.feature_biolab_percentage_points|default('percentage points')) : '%' }}.</p>
+                  {% endif %}
+                  <div class="gameplay-actions">
+                    <form action="{{ path('game_biolab_enqueue') }}" method="post">
+                      {{ csrf_field() }}
+                      <input type="hidden" name="research" value="{{ research.code }}">
+                      <button class="gameplay-button gameplay-button--primary" type="submit" {% if research.capped %}disabled title="{{ LNG.feature_biolab_capped|default('Research is at its documented cap') }}"{% endif %}>{{ LNG.feature_biolab_research_one|default('Research +1') }}</button>
+                      <button class="gameplay-button" type="submit" name="fill" value="1" {% if research.capped %}disabled title="{{ LNG.feature_biolab_capped|default('Research is at its documented cap') }}"{% endif %}>{{ LNG.feature_biolab_fill_queue|default('Fill queue') }}</button>
+                    </form>
+                  </div>
                 </div>
               </article>
             {% endfor %}
@@ -112,7 +126,7 @@
         </div>
       </section>
     {% endfor %}
-    <p class="gameplay-muted">Research time grows by ×1.5 per level. Each summed Science Network level multiplies time by 0.95. Queue capacity is five orders. Prices, growth per research and base times are the V0Game progression schedule (the official page publishes no prices).</p>
-    <p><a href="https://wiki.voidverse.net/index.php?title=Biolab">VoidVerse Biolab reference</a></p>
+    <p class="gameplay-muted">{{ LNG.feature_biolab_rules|default('Research time grows by ×1.5 per level. Each summed Science Network level multiplies time by 0.95. Queue capacity is five orders. Prices, growth per research and base times are the V0Game progression schedule (the official page publishes no prices).') }}</p>
+    <p><a href="https://wiki.voidverse.net/index.php?title=Biolab">{{ LNG.feature_biolab_reference|default('VoidVerse Biolab reference') }}</a></p>
   </div>
 {% endblock %}

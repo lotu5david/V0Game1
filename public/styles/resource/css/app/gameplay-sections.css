@@ -103,6 +103,11 @@
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
     gap: var(--space-2);
   }
+  .biolab-card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+    gap: var(--space-2);
+  }
   .gameplay-card {
     display: grid;
     align-content: start;
@@ -122,6 +127,15 @@
   }
   .gameplay-card__title { font-size: var(--fs-md); font-weight: 600; }
   .gameplay-card__description { color: var(--c-muted); }
+  .gameplay-card--illustrated { gap: 0; overflow: hidden; padding: 0; }
+  .gameplay-card__art {
+    display: block;
+    inline-size: 100%;
+    aspect-ratio: 2.2 / 1;
+    object-fit: cover;
+    border-block-end: 1px solid var(--c-border);
+  }
+  .gameplay-card__content { display: grid; align-content: start; gap: var(--space-2); padding: var(--space-2); }
 
   .gameplay-kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--space-3); }
   .gameplay-kv__row {
