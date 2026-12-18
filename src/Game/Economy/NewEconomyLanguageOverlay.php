@@ -109,7 +109,7 @@ final class NewEconomyLanguageOverlay
             SCIENCE_NETWORK => '每级使全帝国研究时间缩短 5%。',
             GOVERNMENT_CENTER => '生产账户货币星徽。',
             COMMAND_CENTER => '增加金属收入；每 3 级增加一个舰队指挥位。',
-            PLANETARY_SHIPYARD => '解锁舰船建造；每级使 C0–C2 舰船建造时间缩短 10%。',
+            PLANETARY_SHIPYARD => '指挥中心设施升级的前置建筑；需达到 4 级。普通舰船建造由船坞负责。',
             135 => '物质分离。硅尘萃取厂的前置研究之一。',
 
             106 => '提升反间谍侦测与情报能力；间谍等级决定可见敌方舰队、建筑、研究和防御信息。',

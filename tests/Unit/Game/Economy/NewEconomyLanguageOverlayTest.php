@@ -35,4 +35,14 @@ final class NewEconomyLanguageOverlayTest extends TestCase
         self::assertSame('请先在本页建造指挥中心设施，再刷新候选人。', $language['feature_commander_build_before_refresh']);
         self::assertSame('暂无候选人。请先在本页建造指挥中心设施，再刷新。', $language['feature_commander_no_candidates']);
     }
+
+    public function testPlanetaryShipyardDescriptionMatchesItsImplementedRole(): void
+    {
+        $descriptions = NewEconomyLanguageOverlay::shortDescriptions();
+
+        self::assertSame(
+            '指挥中心设施升级的前置建筑；需达到 4 级。普通舰船建造由船坞负责。',
+            $descriptions[\PLANETARY_SHIPYARD],
+        );
+    }
 }
